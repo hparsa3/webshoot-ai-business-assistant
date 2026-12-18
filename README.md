@@ -70,6 +70,8 @@ The endpoint requires the client to choose a `service_type`, validates the field
 
 Copy `.env.example` to `.env` and set `DB_PASSWORD` to the password chosen for the local PostgreSQL `postgres` user. The `.env` file is ignored by Git and must not be committed. On startup, the API creates the `inquiries` table if it does not already exist. Successful `POST /inquiries` requests are saved in the `webshoot_ai` database.
 
+For hosted PostgreSQL providers that supply a connection URL, set the `DATABASE_URL` environment variable instead of the individual `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, and `DB_NAME` settings. Keep the connection URL private.
+
 ## AI reply drafts
 
 Set `OPENAI_API_KEY` and `ADMIN_API_KEY` in the local `.env` file. The `OPENAI_MODEL` setting defaults to `gpt-6-luna`. After submitting an inquiry, an authorized team member can copy its ID from the response and call `POST /inquiries/{inquiry_id}/draft-reply` with the `X-Admin-Key` header. The API returns and saves a draft in the customer's language; it does not send the draft. Each call to this endpoint uses the configured OpenAI API account and may incur API usage charges. Saved drafts appear in the protected `GET /inquiries` route.

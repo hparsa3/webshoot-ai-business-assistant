@@ -18,14 +18,26 @@ def required_setting(name: str) -> str:
     return value
 
 
-database_url = URL.create(
-    drivername="postgresql+psycopg",
-    username=required_setting("DB_USER"),
-    password=required_setting("DB_PASSWORD"),
-    host=os.getenv("DB_HOST", "localhost"),
-    port=int(os.getenv("DB_PORT", "5432")),
-    database=required_setting("DB_NAME"),
-)
+database_url = os.getenv("DATABASE_URL")
+if database_url:
+    # Render and some other hosts provide a PostgreSQL connection URL.
+    if database_url.startswith("postgres://"):
+        database_url = database_url.replace(
+            "postgres://", "postgresql+psycopg://", 1
+        )
+    elif database_url.startswith("postgresql://"):
+        database_url = database_url.replace(
+            "postgresql://", "postgresql+psycopg://", 1
+        )
+else:
+    database_url = URL.create(
+        drivername="postgresql+psycopg",
+        username=required_setting("DB_USER"),
+        password=required_setting("DB_PASSWORD"),
+        host=os.getenv("DB_HOST", "localhost"),
+        port=int(os.getenv("DB_PORT", "5432")),
+        database=required_setting("DB_NAME"),
+    )
 
 engine = create_engine(database_url, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
