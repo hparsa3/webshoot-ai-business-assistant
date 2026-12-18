@@ -5,15 +5,8 @@ const messageInput = document.querySelector("#message");
 const messageHint = document.querySelector("#message-hint");
 const dateLabel = document.querySelector("#date-label");
 const submitButton = document.querySelector("#submit-button");
-const draftButton = document.querySelector("#draft-button");
 const resultCard = document.querySelector("#result-card");
-const requestId = document.querySelector("#request-id");
-const draftResult = document.querySelector("#draft-result");
-const draftText = document.querySelector("#draft-text");
-const draftMeta = document.querySelector("#draft-meta");
 const statusMessage = document.querySelector("#status-message");
-
-let currentInquiryId = null;
 
 const serviceCopy = {
   photography: {
@@ -82,42 +75,12 @@ form.addEventListener("submit", async (event) => {
     const result = await response.json();
     if (!response.ok) throw new Error(result.detail || "Could not save this inquiry.");
 
-    currentInquiryId = result.id;
-    requestId.textContent = result.id;
     resultCard.hidden = false;
-    draftResult.hidden = true;
-    draftButton.disabled = false;
     resultCard.scrollIntoView({ behavior: "smooth", block: "center" });
   } catch (error) {
     statusMessage.textContent = error.message || "Could not connect to the Webshoot Inc. server.";
   } finally {
     submitButton.disabled = false;
     submitButton.innerHTML = 'Send inquiry <span aria-hidden="true">→</span>';
-  }
-});
-
-draftButton.addEventListener("click", async () => {
-  if (!currentInquiryId) return;
-  statusMessage.textContent = "";
-  draftButton.disabled = true;
-  draftButton.textContent = "Preparing draft…";
-
-  try {
-    const response = await fetch(
-      `/inquiries/${encodeURIComponent(currentInquiryId)}/draft-reply`,
-      { method: "POST" },
-    );
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.detail || "Could not prepare a reply draft.");
-
-    draftText.textContent = result.draft_reply;
-    draftMeta.textContent = `Service: ${result.service_type.replaceAll("_", " ")} · Saved for team review · Not sent`;
-    draftResult.hidden = false;
-    draftResult.scrollIntoView({ behavior: "smooth", block: "center" });
-  } catch (error) {
-    statusMessage.textContent = error.message || "Could not connect to the Webshoot Inc. server.";
-  } finally {
-    draftButton.disabled = false;
-    draftButton.textContent = "Prepare a reply draft";
   }
 });

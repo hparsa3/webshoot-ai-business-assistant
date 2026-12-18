@@ -1,12 +1,14 @@
 import os
 import logging
 import mimetypes
+import secrets
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import APIKeyHeader
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -21,6 +23,18 @@ from .models import InquiryRecord
 logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 mimetypes.add_type("image/avif", ".avif")
+admin_key_header = APIKeyHeader(name="X-Admin-Key", auto_error=False)
+
+
+def require_admin_key(candidate: str | None = Depends(admin_key_header)) -> None:
+    configured_key = os.getenv("ADMIN_API_KEY")
+    if not configured_key or configured_key == "replace_with_a_long_random_admin_key":
+        raise HTTPException(
+            status_code=503,
+            detail="Admin access is not configured. Set ADMIN_API_KEY in the environment.",
+        )
+    if candidate is None or not secrets.compare_digest(candidate, configured_key):
+        raise HTTPException(status_code=401, detail="A valid admin key is required.")
 
 SERVICE_DETAILS = {
     "photography": {
@@ -112,7 +126,9 @@ def health_check() -> dict[str, str]:
 
 @app.post("/inquiries/{inquiry_id}/draft-reply", tags=["assistant"])
 def draft_inquiry_reply(
-    inquiry_id: str, db: Session = Depends(get_db)
+    inquiry_id: str,
+    _: None = Depends(require_admin_key),
+    db: Session = Depends(get_db),
 ) -> dict[str, object]:
     record = db.get(InquiryRecord, inquiry_id)
     if record is None:
@@ -122,7 +138,7 @@ def draft_inquiry_reply(
     if not api_key or api_key == "replace_with_your_openai_api_key":
         raise HTTPException(
             status_code=503,
-            detail="AI is not configured. Set OPENAI_API_KEY in the local .env file.",
+            detail="AI is not configured. Set OPENAI_API_KEY in the server environment.",
         )
 
     from openai import APIError, OpenAI
@@ -215,7 +231,9 @@ def create_inquiry(
 
 
 @app.get("/inquiries", tags=["inquiries"])
-def list_inquiries(db: Session = Depends(get_db)) -> list[dict[str, object]]:
+def list_inquiries(
+    _: None = Depends(require_admin_key), db: Session = Depends(get_db)
+) -> list[dict[str, object]]:
     records = db.scalars(
         select(InquiryRecord).order_by(InquiryRecord.created_at.desc())
     ).all()

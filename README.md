@@ -46,6 +46,8 @@ If PowerShell blocks virtual environment activation, run the server directly:
 - `POST /inquiries/{inquiry_id}/draft-reply` — draft a reply with the OpenAI API
 - `GET /docs` — interactive Swagger UI
 
+The inquiry list and AI draft route require the `X-Admin-Key` header. Set a long, random `ADMIN_API_KEY` value in the environment before using either route. Do not place this key in the customer-facing page or commit it to GitHub.
+
 The server runs at `http://127.0.0.1:8000` by default.
 
 ## Try the inquiry endpoint
@@ -70,8 +72,8 @@ Copy `.env.example` to `.env` and set `DB_PASSWORD` to the password chosen for t
 
 ## AI reply drafts
 
-Set `OPENAI_API_KEY` in the local `.env` file. The `OPENAI_MODEL` setting defaults to `gpt-6-luna`. After submitting an inquiry, copy its ID from the response and call `POST /inquiries/{inquiry_id}/draft-reply`. The API returns and saves a draft in the customer's language; it does not send the draft. Each call to this endpoint uses the configured OpenAI API account and may incur API usage charges. Saved drafts appear in `GET /inquiries`.
+Set `OPENAI_API_KEY` and `ADMIN_API_KEY` in the local `.env` file. The `OPENAI_MODEL` setting defaults to `gpt-6-luna`. After submitting an inquiry, an authorized team member can copy its ID from the response and call `POST /inquiries/{inquiry_id}/draft-reply` with the `X-Admin-Key` header. The API returns and saves a draft in the customer's language; it does not send the draft. Each call to this endpoint uses the configured OpenAI API account and may incur API usage charges. Saved drafts appear in the protected `GET /inquiries` route.
 
 ## Customer inquiry page
 
-The page at `/` presents six service choices as selectable cards. Once a client chooses a service, the form updates its guidance and date label, then saves the inquiry through the API. The team can optionally prepare a service-specific AI reply draft for review; drafts are not sent automatically. Secrets should be stored in environment variables and never committed to Git.
+The page at `/` presents six service choices as selectable cards. Once a client chooses a service, the form updates its guidance and date label, then saves the inquiry through the API. It confirms receipt to the customer; only an authorized team member can prepare a service-specific AI reply draft for review. Drafts are not sent automatically. Secrets should be stored in environment variables and never committed to Git.
