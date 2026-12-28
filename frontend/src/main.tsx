@@ -216,30 +216,39 @@ function App() {
   const [preview, setPreview] = useState<PortalFile | null>(null);
   const [notice, setNotice] = useState('');
   const [live, setLive] = useState<'connecting' | 'live' | 'reconnecting'>('connecting');
+  const authGeneration = useRef(0);
+  const signingOut = useRef(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
   const userId = workspace?.user.id;
   async function refresh() {
+    if (signingOut.current) return;
+    const generation = authGeneration.current;
     setLoading(true); setError('');
-    try { setWorkspace(await portalRequest<Workspace>('/workspace')); }
-    catch (err) {
+    try {
+      const data = await portalRequest<Workspace>('/workspace');
+      if (generation === authGeneration.current && !signingOut.current) setWorkspace(data);
+    } catch (err) {
+      if (generation !== authGeneration.current || signingOut.current) return;
       setWorkspace(null);
       if (!(err instanceof PortalError && err.status === 401)) setError(err instanceof Error ? err.message : 'Unable to load workspace.');
-    } finally { setLoading(false); }
+    } finally { if (generation === authGeneration.current) setLoading(false); }
   }
   useEffect(() => { void refresh(); }, []);
   useEffect(() => {
     if (!userId) return;
     let active = true, fetching = false, pending = false, connected = false;
     async function sync() {
-      if (!active) return;
+      if (!active || signingOut.current) return;
+      const generation = authGeneration.current;
       if (fetching) { pending = true; return; }
       fetching = true;
       do {
         pending = false;
         try {
           const data = await portalRequest<Workspace>('/workspace');
-          if (active) setWorkspace(data);
+          if (active && !signingOut.current && generation === authGeneration.current) setWorkspace(data);
         } catch (err) {
-          if (active && err instanceof PortalError && err.status === 401) setWorkspace(null);
+          if (active && !signingOut.current && generation === authGeneration.current && err instanceof PortalError && err.status === 401) setWorkspace(null);
         }
       } while (active && pending);
       fetching = false;
@@ -248,7 +257,7 @@ function App() {
     const events = new EventSource('/portal-api/events');
     events.addEventListener('ready', () => { connected = true; if (active) setLive('live'); void sync(); });
     events.addEventListener('change', () => { void sync(); });
-    events.addEventListener('expired', () => { events.close(); if (active) setWorkspace(null); });
+    events.addEventListener('expired', () => { events.close(); if (active && !signingOut.current) setWorkspace(null); });
     events.onerror = () => { connected = false; if (active) setLive('reconnecting'); };
     // Keep data fresh while the event connection is unavailable.
     const fallback = window.setInterval(() => { if (!connected) void sync(); }, 20000);
@@ -256,8 +265,22 @@ function App() {
   }, [userId]);
   useEffect(() => { const change = () => { setPath(currentPath()); setMenu(false); setPreview(null); setNotice(''); window.scrollTo(0, 0); }; window.addEventListener('hashchange', change); return () => window.removeEventListener('hashchange', change); }, []);
   async function logout() {
-    try { await portalRequest('/logout', 'POST'); setWorkspace(null); setError(''); setMenu(false); window.location.hash = '/overview'; }
-    catch (err) { setNotice(err instanceof Error ? err.message : 'Sign-out failed.'); }
+    if (signingOut.current) return;
+    signingOut.current = true;
+    authGeneration.current += 1;
+    setLogoutBusy(true); setLoading(false); setNotice('');
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 75000);
+    try {
+      await portalRequest('/logout', 'POST', undefined, controller.signal);
+      setWorkspace(null); setError(''); setMenu(false); setPreview(null);
+      window.location.hash = '/overview';
+    } catch {
+      setNotice('Sign-out could not be confirmed. Check your connection and try again.');
+    } finally {
+      window.clearTimeout(timeout);
+      signingOut.current = false; setLogoutBusy(false);
+    }
   }
   async function send(projectId: string, text: string): Promise<boolean> {
     try {
@@ -297,7 +320,7 @@ function App() {
   else if (page === 'files') content = <Files files={files} onPreview={setPreview} />;
   else if (page === 'messages') content = <Messages projects={projects} messages={messages} id={id} send={send} />;
   else if (page === 'request') content = <RequestForm />;
-  else if (page === 'account') content = <><Heading eyebrow="Workspace" title="Account" subtitle="Your client account details." /><section className="panel request-form"><h2>{user.name}</h2><p>{user.email}</p><div className="actions"><button className="button secondary" onClick={logout}>Sign out</button></div></section></>;
+  else if (page === 'account') content = <><Heading eyebrow="Workspace" title="Account" subtitle="Your client account details." /><section className="panel request-form"><h2>{user.name}</h2><p>{user.email}</p><div className="actions"><button className="button secondary" disabled={logoutBusy} onClick={() => void logout()}>{logoutBusy ? 'Signing out…' : 'Sign out'}</button></div></section></>;
   else if (page === 'notifications') content = <><Heading eyebrow="Workspace" title="Notifications" subtitle="Recent messages from your project team." action={<button className="button secondary" onClick={() => setRead(true)} disabled={read}>Mark as read</button>} /><section className="panel">{messages.filter(m => m.author === 'Webshoot Inc.').map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId}><span className={'activity-dot ' + (read ? 'read' : '')} /><span><strong>{projects.find(p => p.id === m.projectId)?.name}</strong><small>{m.text}</small><time>{m.time}</time></span></a>)}{!messages.length && <p>No notifications yet.</p>}</section></>;
   else content = <Empty title="Page not found" text="Choose a section from the navigation." />;
   return <div className="app-shell">
@@ -307,7 +330,7 @@ function App() {
       <div className="sidebar-foot"><span className="avatar">{initials}</span><span><strong>{user.name}</strong><small>Client</small></span></div>
     </aside>
     {menu && <button className="scrim" aria-label="Close navigation" onClick={() => setMenu(false)} />}
-    <div className="workspace"><header className="topbar"><button className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="menu" /></button><span className="top-title">Client workspace</span><div className="top-actions"><span className={'live-status ' + live} role="status">{live === 'live' ? 'Live' : live === 'connecting' ? 'Connecting' : 'Reconnecting'}</span><a className="text-link" href="#/team">Team</a><button className="button secondary compact" onClick={refresh}>Refresh</button><a className="icon-button" href="#/notifications" aria-label="Notifications"><Icon name="bell" /></a><a className="avatar" href="#/account" aria-label="Account">{initials}</a></div></header>
+    <div className="workspace"><header className="topbar"><button className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="menu" /></button><span className="top-title">Client workspace</span><div className="top-actions"><span className={'live-status ' + live} role="status">{live === 'live' ? 'Live' : live === 'connecting' ? 'Connecting' : 'Reconnecting'}</span><a className="text-link" href="#/team">Team</a><button className="button secondary compact" onClick={refresh}>Refresh</button><a className="icon-button" href="#/notifications" aria-label="Notifications"><Icon name="bell" /></a><a className="avatar" href="#/account" aria-label="Account">{initials}</a><button className="button secondary compact" disabled={logoutBusy} onClick={() => void logout()}>{logoutBusy ? 'Signing out…' : 'Sign out'}</button></div></header>
       <main className="content" id="main-content">{notice && <p role="status">{notice}</p>}{content}</main>
     </div>
     {preview && <FilePreview file={preview} close={() => setPreview(null)} />}

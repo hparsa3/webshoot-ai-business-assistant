@@ -106,6 +106,26 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(self.client.post("/portal-api/logout", headers=self.headers).status_code, 200)
         self.assertEqual(self.client.get("/portal-api/workspace").status_code, 401)
 
+    def test_logout_revokes_session_and_clears_cookie(self):
+        login = self.client.post("/portal-api/login", headers=self.headers, json={
+            "email": "a@example.com", "password": "test-password-123"
+        })
+        self.assertEqual(login.status_code, 200)
+        token = self.client.cookies.get("webshoot_portal_session")
+        self.assertTrue(token)
+        self.assertEqual(self.client.post("/portal-api/logout").status_code, 403)
+        logout = self.client.post("/portal-api/logout", headers=self.headers)
+        self.assertEqual(logout.status_code, 200)
+        cookie = logout.headers["set-cookie"]
+        self.assertIn("Max-Age=0", cookie)
+        self.assertIn("Path=/portal-api", cookie)
+        self.assertEqual(self.client.get("/portal-api/workspace").status_code, 401)
+        replay = self.client.get("/portal-api/workspace", headers={
+            "Cookie": "webshoot_portal_session=" + token
+        })
+        self.assertEqual(replay.status_code, 401)
+        self.assertEqual(self.client.post("/portal-api/logout", headers=self.headers).status_code, 200)
+
     def test_invalid_password_and_staff_protection(self):
         self.assertEqual(self.client.post("/portal-api/login", headers=self.headers, json={
             "email": "a@example.com", "password": "wrong"

@@ -1,4 +1,5 @@
 import os
+from collections import OrderedDict
 import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
@@ -20,6 +21,8 @@ from app.teaser_models import TeaserReview
 
 class TeaserTests(unittest.TestCase):
     def setUp(self):
+        self.attempts = patch("app.portal_api._attempts", OrderedDict())
+        self.attempts.start()
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         Base.metadata.create_all(self.engine)
         self.sessions = sessionmaker(bind=self.engine)
@@ -47,6 +50,7 @@ class TeaserTests(unittest.TestCase):
         self.client.close()
         app.dependency_overrides.pop(get_db, None)
         self.env.stop()
+        self.attempts.stop()
         self.engine.dispose()
 
     def login(self, email):

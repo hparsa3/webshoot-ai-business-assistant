@@ -251,7 +251,9 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     if token:
         db.execute(delete(PortalSession).where(PortalSession.token_hash == token_hash(token)))
         db.commit()
-    response.delete_cookie(COOKIE, path="/portal-api", samesite="strict")
+    response.delete_cookie(COOKIE, path="/portal-api", httponly=True,
+                           secure=request.url.scheme == "https" or os.getenv("RENDER") == "true",
+                           samesite="strict")
     return {"status": "signed out"}
 
 

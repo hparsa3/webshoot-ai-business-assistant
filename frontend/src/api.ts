@@ -25,11 +25,11 @@ export function uploadProjectFile(projectId: string, file: File, progress: (valu
 export class PortalError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
-export async function portalRequest<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+export async function portalRequest<T>(path: string, method = 'GET', data?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
     response = await fetch('/portal-api' + path, {
-      method, credentials: 'same-origin',
+      method, credentials: 'same-origin', cache: 'no-store', signal,
       headers: { 'Content-Type': 'application/json', 'X-Portal-Request': '1' },
       body: data === undefined ? undefined : JSON.stringify(data),
     });
