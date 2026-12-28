@@ -13,8 +13,8 @@ import './style.css';
 type Page = 'overview' | 'projects' | 'files' | 'messages' | 'account' | 'notifications' | 'request' | 'reviews';
 const navigation: { page: Page; label: string; icon: string }[] = [
   { page: 'overview', label: 'Overview', icon: 'grid' },
-  { page: 'projects', label: 'My projects', icon: 'folder' },
   { page: 'request', label: 'Start a Project', icon: 'plus' },
+  { page: 'projects', label: 'My projects', icon: 'folder' },
   { page: 'files', label: 'Files', icon: 'file' },
   { page: 'reviews', label: 'Teaser reviews', icon: 'video' },
   { page: 'messages', label: 'Messages', icon: 'message' },
