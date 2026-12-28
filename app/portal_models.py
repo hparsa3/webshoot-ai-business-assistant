@@ -31,6 +31,7 @@ class PortalProject(Base):
     __tablename__ = "portal_projects"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     user_id: Mapped[str] = mapped_column(ForeignKey("portal_users.id", ondelete="CASCADE"), index=True)
+    inquiry_id: Mapped[str | None] = mapped_column(ForeignKey("inquiries.id"), unique=True, nullable=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     service: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False)

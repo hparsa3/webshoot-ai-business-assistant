@@ -81,6 +81,14 @@ def ensure_portal_project_date_column(connection):
         connection.execute(text("ALTER TABLE portal_projects ADD COLUMN created_at DATETIME"))
 
 
+def ensure_portal_inquiry_link(connection):
+    columns = {column["name"] for column in inspect(connection).get_columns("portal_projects")}
+    if "inquiry_id" not in columns:
+        clause = "IF NOT EXISTS " if connection.dialect.name == "postgresql" else ""
+        connection.execute(text(f"ALTER TABLE portal_projects ADD COLUMN {clause}inquiry_id VARCHAR(36) REFERENCES inquiries(id)"))
+    connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_portal_projects_inquiry_id ON portal_projects (inquiry_id)"))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -90,6 +98,7 @@ async def lifespan(_: FastAPI):
         )
         ensure_portal_login_column(connection)
         ensure_portal_project_date_column(connection)
+        ensure_portal_inquiry_link(connection)
     yield
 
 app = FastAPI(

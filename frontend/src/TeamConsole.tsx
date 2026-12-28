@@ -28,12 +28,44 @@ function activityDate(timestamp: string | null) {
   });
 }
 
-function ClientProfile({ clientId, keyValue, onBack, onProject }: {
-  clientId: string; keyValue: string; onBack: () => void; onProject: (id: string) => void;
+function ConvertInquiry({ clientId, inquiry, keyValue, onCancel, onCreated }: {
+  clientId: string; inquiry: ClientDetail['inquiries'][number]; keyValue: string;
+  onCancel: () => void; onCreated: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    const data = new FormData(e.currentTarget);
+    setBusy(true); setError('');
+    try {
+      await teamRequest(keyValue, `/clients/${encodeURIComponent(clientId)}/inquiries/${encodeURIComponent(inquiry.id)}/project`, 'POST', {
+        name: value(data, 'name'), status: value(data, 'status'), target: value(data, 'target'), milestone: value(data, 'milestone'),
+      });
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not create project.'); setBusy(false); return; }
+    onCreated();
+  }
+  return <form className="panel team-form conversion-form" onSubmit={submit}>
+    <h3>Review project details</h3><p className="muted">The client and service come from this inquiry.</p>
+    <label className="field">Project name<input name="name" maxLength={150} defaultValue={serviceLabel(inquiry.service as Service) + ' project'} required /></label>
+    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.map(s => <option key={s}>{s}</option>)}</select></label>
+    <label className="field">Target date<input name="target" type="date" defaultValue={inquiry.eventDate ?? ''} required /></label>
+    <label className="field">Next milestone<input name="milestone" maxLength={200} defaultValue="Project briefing" required /></label>
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Creating…' : 'Create project'}</button>
+      <button type="button" className="button secondary" disabled={busy} onClick={onCancel}>Cancel</button></div>
+  </form>;
+}
+
+function ClientProfile({ clientId, keyValue, onBack, onProject, onChanged }: {
+  clientId: string; keyValue: string; onBack: () => void; onProject: (id: string) => void; onChanged: () => void;
 }) {
   const [detail, setDetail] = useState<ClientDetail | null>(null);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [converting, setConverting] = useState('');
+  const [notice, setNotice] = useState('');
   useEffect(() => {
     let active = true;
     setDetail(null); setError('');
@@ -46,6 +78,7 @@ function ClientProfile({ clientId, keyValue, onBack, onProject }: {
     <div className="profile-actions"><a className="text-link" href="#/team" onClick={onBack}><Icon name="back" size={16} /> Clients</a>
       <button className="button secondary compact" onClick={() => setRefresh(n => n + 1)}>Refresh</button></div>
     {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p className="success-text" role="status">{notice}</p>}
     {!detail && !error && <p role="status">Loading client profile…</p>}
     {detail && <>
       <section className="panel profile-header"><div className="profile-identity">
@@ -63,7 +96,12 @@ function ClientProfile({ clientId, keyValue, onBack, onProject }: {
         {!detail.inquiries.length && <p className="muted">No matching inquiries.</p>}
         {detail.inquiries.map(i => <div className="profile-entry" key={i.id}><div><p className="eyebrow">{serviceLabel(i.service as Service)}</p>
           <h3>Project inquiry</h3><p className="profile-message">{i.message}</p><time>Received · {activityDate(i.createdAt)}</time>
-          {i.eventDate && <small>Requested project date · {formatDate(i.eventDate)}</small>}</div></div>)}
+          {i.eventDate && <small>Requested project date · {formatDate(i.eventDate)}</small>}
+          {i.projectId ? <button className="button secondary compact" onClick={() => onProject(i.projectId!)}>Open project <Icon name="arrow" size={16} /></button>
+            : converting !== i.id && <button className="button secondary compact" onClick={() => { setConverting(i.id); setNotice(''); }}>Create project</button>}
+          {converting === i.id && <ConvertInquiry clientId={clientId} inquiry={i} keyValue={keyValue} onCancel={() => setConverting('')}
+            onCreated={() => { setConverting(''); setNotice('Project created.'); setRefresh(n => n + 1); onChanged(); }} />}
+          </div></div>)}
       </section>
     </>}
   </div>;
@@ -244,7 +282,8 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
     <header className="team-header"><TeamBrand /><div className="actions"><a href="#/overview" className="button secondary">Client portal</a><button className="button secondary" onClick={() => { setKeyValue(''); setWorkspace(null); setSelected(''); setSection('projects'); setNotice(''); setError(''); }}>Sign out</button></div></header>
     <main className="content">
       {clientId ? <ClientProfile clientId={clientId} keyValue={keyValue}
-        onBack={() => setSection('clients')} onProject={id => { setSelected(id); setSection('projects'); window.location.hash = '/team'; }} /> : <>
+        onBack={() => setSection('clients')} onProject={id => { setSelected(id); setSection('projects'); window.location.hash = '/team'; }}
+        onChanged={() => { void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} /> : <>
       <div className="page-heading"><div><p className="eyebrow">Webshoot Inc.</p><h1>Team workspace</h1><p className="subtitle">Manage client accounts and projects.</p></div><span className={'live-status ' + (connected ? 'live' : 'reconnecting')} role="status">{connected ? 'Auto-refresh on' : 'Refresh interrupted'}</span></div>
       <div className="filters">{(['projects', 'clients', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setNotice(''); setError(''); }}>{['Projects', 'Clients', 'Create client', 'Create project'][i]}</button>)}</div>
       {busy && <p role="status">Saving…</p>}{notice && <p className="success-text" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}

@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
-from app.main import app, ensure_portal_login_column, ensure_portal_project_date_column
+from app.main import app, ensure_portal_login_column, ensure_portal_project_date_column, ensure_portal_inquiry_link
 from app.models import InquiryRecord
 from app.portal_models import PortalProject, PortalSession, PortalUser
 from app.portal_security import hash_password, token_hash
@@ -39,6 +39,19 @@ class PortalTests(unittest.TestCase):
                 ensure_portal_project_date_column(connection)
                 ensure_portal_project_date_column(connection)
                 self.assertEqual(tuple(connection.execute(text("SELECT id, created_at FROM portal_projects")).one()), ("old", None))
+        finally:
+            engine.dispose()
+
+    def test_existing_projects_survive_inquiry_link_migration(self):
+        engine = create_engine("sqlite://")
+        try:
+            with engine.begin() as connection:
+                connection.execute(text("CREATE TABLE inquiries (id VARCHAR(36) PRIMARY KEY)"))
+                connection.execute(text("CREATE TABLE portal_projects (id VARCHAR(36) PRIMARY KEY)"))
+                connection.execute(text("INSERT INTO portal_projects VALUES ('old')"))
+                ensure_portal_inquiry_link(connection)
+                ensure_portal_inquiry_link(connection)
+                self.assertEqual(tuple(connection.execute(text("SELECT id, inquiry_id FROM portal_projects")).one()), ("old", None))
         finally:
             engine.dispose()
 
@@ -137,6 +150,25 @@ class PortalTests(unittest.TestCase):
             self.assertIsNotNone(data["inquiries"][0]["createdAt"])
             self.assertNotIn("password_hash", response.text)
             self.assertEqual(self.client.get("/portal-admin/clients/missing", headers=headers).status_code, 404)
+
+    def test_convert_inquiry_once_for_matching_client(self):
+        with self.sessions() as db:
+            inquiry = InquiryRecord(client_name="A", email="A@example.com", service_type="website_design", message="New website request")
+            db.add(inquiry)
+            db.commit()
+            inquiry_id = inquiry.id
+        path = f"/portal-admin/clients/a/inquiries/{inquiry_id}/project"
+        data = {"name": "New website", "status": "Planning", "target": "2027-06-01", "milestone": "Brief"}
+        self.assertIn(self.client.post(path, json=data).status_code, (401, 503))
+        with patch.dict("os.environ", {"ADMIN_API_KEY": "test-admin-key-for-tests"}):
+            headers = {"X-Admin-Key": "test-admin-key-for-tests"}
+            self.assertEqual(self.client.post(path.replace("/clients/a/", "/clients/b/"), headers=headers, json=data).status_code, 404)
+            created = self.client.post(path, headers=headers, json=data)
+            self.assertEqual(created.status_code, 201)
+            self.assertEqual(created.json()["service"], "website_design")
+            self.assertEqual(self.client.post(path, headers=headers, json=data).status_code, 409)
+            profile = self.client.get("/portal-admin/clients/a", headers=headers).json()
+            self.assertEqual(profile["inquiries"][0]["projectId"], created.json()["id"])
 
     def test_staff_provisioning_and_updates(self):
         with patch.dict("os.environ", {"ADMIN_API_KEY": "test-admin-key-for-tests"}):

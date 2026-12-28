@@ -79,6 +79,13 @@ class ProjectEdit(BaseModel):
     milestone: str = Field(min_length=1, max_length=200)
 
 
+class InquiryProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+    status: Status = "Planning"
+    target: date
+    milestone: str = Field(min_length=1, max_length=200)
+
+
 class UpdateCreate(BaseModel):
     title: str = Field(min_length=1, max_length=150)
     detail: str = Field(min_length=1, max_length=4000)
@@ -362,13 +369,32 @@ def staff_client_detail(client_id: str, db: Session = Depends(get_db)):
                           .order_by(PortalProject.created_at.desc().nulls_last())).all()
     inquiries = db.scalars(select(InquiryRecord).where(func.lower(func.trim(InquiryRecord.email)) == user.email.lower())
                          .order_by(InquiryRecord.created_at.desc())).all()
+    linked = {p.inquiry_id: p.id for p in projects if p.inquiry_id}
     return {
         "client": staff_user_data(user),
         "projects": [{**project_data(p, db), "userId": user.id, "createdAt": utc_timestamp(p.created_at)} for p in projects],
         "inquiries": [{"id": i.id, "service": i.service_type, "message": i.message,
                        "eventDate": i.event_date.isoformat() if i.event_date else None,
-                       "createdAt": utc_timestamp(i.created_at)} for i in inquiries],
+                       "createdAt": utc_timestamp(i.created_at), "projectId": linked.get(i.id)} for i in inquiries],
     }
+
+
+@staff.post("/clients/{client_id}/inquiries/{inquiry_id}/project", status_code=201)
+def convert_inquiry(client_id: str, inquiry_id: str, data: InquiryProjectCreate, db: Session = Depends(get_db)):
+    user = db.get(PortalUser, client_id)
+    inquiry = db.get(InquiryRecord, inquiry_id)
+    if not user or not inquiry or inquiry.email.strip().lower() != user.email.lower():
+        raise HTTPException(404, "Matching client inquiry not found")
+    if db.scalar(select(PortalProject.id).where(PortalProject.inquiry_id == inquiry.id)):
+        raise HTTPException(409, "This inquiry already has a project")
+    project = PortalProject(user_id=user.id, inquiry_id=inquiry.id, service=inquiry.service_type, **data.model_dump())
+    db.add(project)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "This inquiry already has a project") from exc
+    return {**project_data(project, db), "userId": user.id}
 
 
 @staff.post("/projects", status_code=201)
