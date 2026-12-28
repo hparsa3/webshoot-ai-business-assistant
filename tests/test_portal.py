@@ -170,6 +170,26 @@ class PortalTests(unittest.TestCase):
             profile = self.client.get("/portal-admin/clients/a", headers=headers).json()
             self.assertEqual(profile["inquiries"][0]["projectId"], created.json()["id"])
 
+    def test_confirmed_booking_blocks_exact_slot_and_can_be_released(self):
+        inquiry = {"client_name": "Client A", "email": "a@example.com", "service_type": "photography",
+                   "message": "A photography request", "booking_date": "2027-06-01", "booking_time": "10:30"}
+        with patch.dict("os.environ", {"ADMIN_API_KEY": "test-admin-key-for-tests", "BOOKING_TIMEZONE": "UTC"}):
+            headers = {"X-Admin-Key": "test-admin-key-for-tests"}
+            self.assertEqual(self.client.post("/inquiries", json=inquiry).status_code, 201)
+            self.assertEqual(self.client.post("/inquiries", json={**inquiry, "booking_time": None}).status_code, 422)
+            booking = {"date": "2027-06-01", "time": "10:30"}
+            self.assertIn(self.client.post("/portal-admin/projects/pa/booking", json=booking).status_code, (401, 503))
+            confirmed = self.client.post("/portal-admin/projects/pa/booking", headers=headers, json=booking)
+            self.assertEqual(confirmed.status_code, 200)
+            self.assertEqual(confirmed.json()["status"], "Confirmed")
+            self.assertEqual(confirmed.json()["booking"]["time"], "10:30")
+            self.assertEqual(self.client.post("/inquiries", json=inquiry).status_code, 409)
+            self.assertEqual(self.client.post("/inquiries", json={**inquiry, "booking_time": "11:30"}).status_code, 201)
+            self.assertEqual(self.client.post("/portal-admin/projects/pb/booking", headers=headers, json=booking).status_code, 409)
+            self.assertEqual(self.client.delete("/portal-admin/projects/pa/booking", headers=headers).status_code, 200)
+            self.assertEqual(self.client.post("/inquiries", json=inquiry).status_code, 201)
+            self.assertEqual(self.client.post("/portal-admin/projects/pb/booking", headers=headers, json=booking).status_code, 200)
+
     def test_staff_provisioning_and_updates(self):
         with patch.dict("os.environ", {"ADMIN_API_KEY": "test-admin-key-for-tests"}):
             headers = {"X-Admin-Key": "test-admin-key-for-tests"}

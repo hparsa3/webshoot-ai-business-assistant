@@ -77,6 +77,13 @@
             <label class="field-label" id="date-label" for="event_date">Event or project date <span class="optional">(optional)</span></label>
             <input id="event_date" name="event_date" type="date" />
           </div>
+          <div class="field-group">
+            <p class="field-label">Preferred booking time <span class="optional" id="booking-zone">(optional)</span></p>
+            <div class="field-row">
+              <label><span class="field-label">Booking date</span><input name="booking_date" type="date" /></label>
+              <label><span class="field-label">Booking time</span><input name="booking_time" type="time" step="60" /></label>
+            </div>
+          </div>
 
           <div class="field-group">
             <label class="field-label" for="message">Tell us about your project <span class="required">*</span></label>

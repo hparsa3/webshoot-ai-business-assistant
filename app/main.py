@@ -3,7 +3,7 @@ import logging
 import mimetypes
 import secrets
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, time
 from pathlib import Path
 from typing import Literal
 
@@ -13,13 +13,15 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .database import Base, engine, get_db
 from .models import InquiryRecord
+from .portal_models import ProjectBooking
+from .booking import booking_start, booking_zone_name, lock_booking_schedule
 from .portal_api import router as portal_router, staff as portal_staff
 
 
@@ -93,12 +95,14 @@ def ensure_portal_inquiry_link(connection):
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
     with engine.begin() as connection:
-        connection.execute(
-            text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS draft_reply TEXT")
-        )
         ensure_portal_login_column(connection)
         ensure_portal_project_date_column(connection)
         ensure_portal_inquiry_link(connection)
+        columns = {column["name"] for column in inspect(connection).get_columns("inquiries")}
+        for name, sql_type in (("draft_reply", "TEXT"), ("booking_date", "DATE"), ("booking_time", "TIME")):
+            if name not in columns:
+                clause = "IF NOT EXISTS " if connection.dialect.name == "postgresql" else ""
+                connection.execute(text(f"ALTER TABLE inquiries ADD COLUMN {clause}{name} {sql_type}"))
     yield
 
 app = FastAPI(
@@ -109,6 +113,11 @@ app = FastAPI(
 )
 app.include_router(portal_router)
 app.include_router(portal_staff, dependencies=[Depends(require_admin_key)])
+
+
+@app.get("/booking-config", tags=["booking"])
+def booking_config():
+    return {"timeZone": booking_zone_name()}
 
 
 @app.exception_handler(RequestValidationError)
@@ -168,7 +177,15 @@ class InquiryCreate(BaseModel):
         )
     )
     event_date: date | None = None
+    booking_date: date | None = None
+    booking_time: time | None = None
     message: str = Field(min_length=10, max_length=2000)
+
+    @model_validator(mode="after")
+    def booking_pair(self):
+        if (self.booking_date is None) != (self.booking_time is None):
+            raise ValueError("Provide both a booking date and time, or leave both empty.")
+        return self
 
 
 @app.get("/", include_in_schema=False)
@@ -268,6 +285,12 @@ def draft_inquiry_reply(
 def create_inquiry(
     inquiry: InquiryCreate, db: Session = Depends(get_db)
 ) -> dict[str, object]:
+    if inquiry.booking_date is not None and inquiry.booking_time is not None:
+        start = booking_start(inquiry.booking_date, inquiry.booking_time)
+        lock_booking_schedule(db)
+        if db.scalar(select(ProjectBooking.project_id).where(ProjectBooking.starts_at == start)):
+            db.rollback()
+            raise HTTPException(409, "This date and time has already been booked. Please choose another time.")
     record = InquiryRecord(**inquiry.model_dump())
     db.add(record)
     try:
@@ -301,6 +324,8 @@ def list_inquiries(
             "email": record.email,
             "service_type": record.service_type,
             "event_date": record.event_date.isoformat() if record.event_date else None,
+            "booking_date": record.booking_date.isoformat() if record.booking_date else None,
+            "booking_time": record.booking_time.isoformat() if record.booking_time else None,
             "message": record.message,
             "draft_reply": record.draft_reply,
             "created_at": record.created_at.isoformat(),

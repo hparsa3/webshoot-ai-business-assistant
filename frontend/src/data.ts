@@ -1,4 +1,4 @@
-export type Status = 'In progress' | 'Awaiting feedback' | 'Planning' | 'Completed';
+export type Status = 'In progress' | 'Awaiting feedback' | 'Planning' | 'Completed' | 'Confirmed';
 export type FileStatus = 'Ready' | 'In review' | 'Processing';
 export type Service = 'photography' | 'videography' | 'both' | 'website_design' | 'music_production' | 'music_video';
 
@@ -18,6 +18,7 @@ export interface Project {
   status: Status;
   target: string;
   milestone: string;
+  booking?: { date: string; time: string; timeZone: string } | null;
   updates: { title: string; detail: string; date: string }[];
 }
 export interface PortalFile {
@@ -73,7 +74,7 @@ export const initialMessages: Message[] = [
   { id: 'm2', projectId: 'photoshoot', author: 'Webshoot Inc.', text: 'We have added the brand references to your files.', time: 'Dec 17 · 4:18 PM' },
   { id: 'm3', projectId: 'music', author: 'Webshoot Inc.', text: 'We received the creative brief and will follow up with the next steps.', time: 'Dec 16 · 9:05 AM' },
 ];
-export const statuses: Status[] = ['In progress', 'Awaiting feedback', 'Planning', 'Completed'];
+export const statuses: Status[] = ['In progress', 'Awaiting feedback', 'Planning', 'Completed', 'Confirmed'];
 export function serviceLabel(id: Service) { return services.find(service => service.id === id)?.label ?? id; }
 export function formatDate(date: string) {
   return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(date + 'T12:00:00Z'));

@@ -7,7 +7,7 @@ export interface TeamWorkspace { users: StaffUser[]; projects: StaffProject[]; m
 export interface ClientDetail {
   client: StaffUser;
   projects: (StaffProject & { createdAt: string | null })[];
-  inquiries: { id: string; service: string; message: string; eventDate: string | null; createdAt: string | null; projectId: string | null }[];
+  inquiries: { id: string; service: string; message: string; eventDate: string | null; bookingDate: string | null; bookingTime: string | null; createdAt: string | null; projectId: string | null }[];
 }
 
 export async function teamRequest<T>(key: string, path: string, method = 'GET', data?: unknown): Promise<T> {

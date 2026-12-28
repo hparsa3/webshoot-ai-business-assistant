@@ -6,6 +6,7 @@ import type { FileStatus, Message, PortalFile, Project, Service, Status } from '
 import { submitInquiry, portalRequest, PortalError, uploadProjectFile } from './api';
 import type { PortalUser, Workspace } from './api';
 import { TeamConsole } from './TeamConsole';
+import { useBookingZone } from './booking';
 import './style.css';
 
 type Page = 'overview' | 'projects' | 'files' | 'messages' | 'account' | 'notifications' | 'request';
@@ -107,7 +108,7 @@ function UploadForm({ projectId, upload }: { projectId: string; upload: (id: str
 function ProjectDetail({ project, files, onPreview, upload }: { project: Project; files: PortalFile[]; onPreview: (f: PortalFile) => void; upload: (id: string, file: File, progress: (n: number) => void) => Promise<void> }) {
   return <><a href="#/projects" className="back-link"><Icon name="back" size={16} /> My projects</a>
     <Heading eyebrow={serviceLabel(project.service)} title={project.name} subtitle="Project details and shared updates." action={<LinkButton to={'messages/' + project.id} secondary icon="message">Message team</LinkButton>} />
-    <div className="detail-grid"><section className="panel"><h2>Project overview</h2><dl className="details"><div><dt>Status</dt><dd><Badge status={project.status} /></dd></div><div><dt>Target date</dt><dd>{formatDate(project.target)}</dd></div><div><dt>Next milestone</dt><dd>{project.milestone}</dd></div></dl></section>
+    <div className="detail-grid"><section className="panel"><h2>Project overview</h2><dl className="details"><div><dt>Status</dt><dd><Badge status={project.status} /></dd></div><div><dt>Target date</dt><dd>{formatDate(project.target)}</dd></div>{project.booking && <div><dt>Confirmed booking</dt><dd>{project.booking.date} {project.booking.time} · {project.booking.timeZone}</dd></div>}<div><dt>Next milestone</dt><dd>{project.milestone}</dd></div></dl></section>
       <section className="panel"><h2>Project updates</h2>{project.updates.map((u, i) => <div className="activity" key={i}><span className="activity-dot" /><span><strong>{u.title}</strong><small>{u.detail}</small><time>{u.date}</time></span></div>)}</section></div>
     <section className="section"><div className="section-heading"><h2>Shared files</h2><a className="text-link" href="#/files">All files <Icon name="arrow" size={16} /></a></div><FileList files={files.filter(f => f.projectId === project.id)} onPreview={onPreview} /></section>
     <UploadForm key={project.id} projectId={project.id} upload={upload} />
@@ -147,6 +148,9 @@ function Messages({ projects, messages, id, send }: { projects: Project[]; messa
     </section></>;
 }
 function RequestForm() {
+  const bookingZone = useBookingZone();
+  const [bookingDay, setBookingDay] = useState('');
+  const [bookingClock, setBookingClock] = useState('');
   const [service, setService] = useState<Service | ''>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -155,17 +159,20 @@ function RequestForm() {
     e.preventDefault(); if (!service || busy) return;
     const data = new FormData(e.currentTarget); setBusy(true); setError('');
     try {
-      const result = await submitInquiry({ client_name: String(data.get('name')).trim(), email: String(data.get('email')).trim(), service_type: service, event_date: String(data.get('date') || '') || null, message: String(data.get('message')).trim() });
+      const result = await submitInquiry({ client_name: String(data.get('name')).trim(), email: String(data.get('email')).trim(), service_type: service, event_date: String(data.get('date') || '') || null, booking_date: bookingDay || null, booking_time: bookingClock || null, message: String(data.get('message')).trim() });
       setReceipt(result.id);
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not save your request.'); }
     finally { setBusy(false); }
   }
   return <><Heading eyebrow="Creative services" title="New project request" subtitle="Choose a service and tell us what you have in mind." />
-    {receipt ? <div className="panel success-panel"><span className="square-icon"><Icon name="check" /></span><h2>Request received</h2><p>Your request was saved for the Webshoot Inc. team to review.</p><small>Reference {receipt}</small><div className="actions"><LinkButton to="overview">Back to overview</LinkButton><button className="button secondary" onClick={() => { setReceipt(''); setService(''); }}>New request</button></div></div> :
+    {receipt ? <div className="panel success-panel"><span className="square-icon"><Icon name="check" /></span><h2>Request received</h2><p>Your request was saved for the Webshoot Inc. team to review.</p><small>Reference {receipt}</small><div className="actions"><LinkButton to="overview">Back to overview</LinkButton><button className="button secondary" onClick={() => { setReceipt(''); setService(''); setBookingDay(''); setBookingClock(''); }}>New request</button></div></div> :
       <form className="panel request-form" onSubmit={submit}>
         <fieldset><legend>1. Choose a service</legend><div className="service-grid">{services.map(s => <label key={s.id} className={'service-option ' + (service === s.id ? 'active' : '')}><input type="radio" name="service" value={s.id} checked={service === s.id} onChange={() => setService(s.id)} required /><span><strong>{s.label}</strong><small>{s.description}</small></span></label>)}</div></fieldset>
         <fieldset><legend>2. Project details</legend><div className="form-grid"><label className="field">Your name<input name="name" minLength={2} maxLength={100} autoComplete="name" required /></label><label className="field">Email address<input name="email" type="email" maxLength={254} autoComplete="email" required /></label></div>
           <label className="field">Target date (optional)<input name="date" type="date" /></label>
+          <p className="muted">Preferred booking time (optional) · {bookingZone || 'Loading time zone…'}</p>
+          <div className="form-grid"><label className="field">Booking date<input type="date" value={bookingDay} onChange={e => setBookingDay(e.target.value)} required={!!bookingClock} disabled={!bookingZone} /></label>
+            <label className="field">Booking time<input type="time" step="60" value={bookingClock} onChange={e => setBookingClock(e.target.value)} required={!!bookingDay} disabled={!bookingZone} /></label></div>
           <label className="field">Project brief<textarea name="message" minLength={10} maxLength={2000} required placeholder={services.find(s => s.id === service)?.prompt ?? 'Share the details you have so far…'} /></label>
         </fieldset>
         {error && <p role="alert" className="error">{error}</p>}

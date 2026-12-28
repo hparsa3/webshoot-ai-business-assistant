@@ -42,6 +42,14 @@ class PortalProject(Base):
     )
 
 
+class ProjectBooking(Base):
+    __tablename__ = "project_bookings"
+    project_id: Mapped[str] = mapped_column(ForeignKey("portal_projects.id", ondelete="CASCADE"), primary_key=True)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), unique=True, nullable=False)
+    timezone_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
 class PortalUpdate(Base):
     __tablename__ = "portal_updates"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

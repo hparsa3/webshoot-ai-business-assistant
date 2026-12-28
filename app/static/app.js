@@ -7,6 +7,17 @@ const dateLabel = document.querySelector("#date-label");
 const submitButton = document.querySelector("#submit-button");
 const resultCard = document.querySelector("#result-card");
 const statusMessage = document.querySelector("#status-message");
+const bookingDate = form.elements.booking_date;
+const bookingTime = form.elements.booking_time;
+fetch("/booking-config").then(response => response.ok ? response.json() : null)
+  .then(config => { if (config?.timeZone) document.querySelector("#booking-zone").textContent = `(optional · ${config.timeZone})`; })
+  .catch(() => {});
+function requireBookingPair() {
+  bookingDate.required = Boolean(bookingTime.value);
+  bookingTime.required = Boolean(bookingDate.value);
+}
+bookingDate.addEventListener("input", requireBookingPair);
+bookingTime.addEventListener("input", requireBookingPair);
 
 const serviceCopy = {
   photography: {
@@ -63,6 +74,8 @@ form.addEventListener("submit", async (event) => {
     email: data.get("email").trim(),
     service_type: data.get("service_type"),
     event_date: data.get("event_date") || null,
+    booking_date: data.get("booking_date") || null,
+    booking_time: data.get("booking_time") || null,
     message: data.get("message").trim(),
   };
 
@@ -73,7 +86,7 @@ form.addEventListener("submit", async (event) => {
       body: JSON.stringify(payload),
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.detail || "Could not save this inquiry.");
+    if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Please check your details and try again.");
 
     resultCard.hidden = false;
     resultCard.scrollIntoView({ behavior: "smooth", block: "center" });

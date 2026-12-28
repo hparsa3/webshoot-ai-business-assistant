@@ -4,7 +4,7 @@ from pathlib import PurePosixPath
 from urllib.parse import quote
 import time
 from collections import OrderedDict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time as clock_time, timedelta, timezone
 from threading import Lock
 from typing import Literal
 
@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 from .database import get_db, SessionLocal
 from .models import InquiryRecord
 from .portal_events import event_stream, snapshot
-from .portal_models import PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser
+from .portal_models import PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser, ProjectBooking
+from .booking import booking_start, booking_zone_name, booking_data, lock_booking_schedule
 from .portal_security import hash_password, token_hash, verify_password
 
 router = APIRouter(prefix="/portal-api", tags=["client portal"])
@@ -37,7 +38,7 @@ FILE_BODY = {"requestBody": {"required": True, "content": {
     "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
 }}}
 Service = Literal["photography", "videography", "both", "website_design", "music_production", "music_video"]
-Status = Literal["In progress", "Awaiting feedback", "Planning", "Completed"]
+Status = Literal["In progress", "Awaiting feedback", "Planning", "Completed", "Confirmed"]
 _attempts: OrderedDict[str, tuple[int, float]] = OrderedDict()
 _lock = Lock()
 _dummy_hash = hash_password(secrets.token_urlsafe(32))
@@ -84,6 +85,11 @@ class InquiryProjectCreate(BaseModel):
     status: Status = "Planning"
     target: date
     milestone: str = Field(min_length=1, max_length=200)
+
+
+class BookingCreate(BaseModel):
+    date: date
+    time: clock_time
 
 
 class UpdateCreate(BaseModel):
@@ -148,6 +154,7 @@ def project_data(project: PortalProject, db: Session) -> dict:
         "id": project.id, "name": project.name, "service": project.service,
         "status": project.status, "target": project.target.isoformat(),
         "milestone": project.milestone,
+        "booking": booking_data(db.get(ProjectBooking, project.id)),
         "updates": [{"title": u.title, "detail": u.detail, "date": u.created_at.isoformat()} for u in updates],
     }
 
@@ -375,12 +382,16 @@ def staff_client_detail(client_id: str, db: Session = Depends(get_db)):
         "projects": [{**project_data(p, db), "userId": user.id, "createdAt": utc_timestamp(p.created_at)} for p in projects],
         "inquiries": [{"id": i.id, "service": i.service_type, "message": i.message,
                        "eventDate": i.event_date.isoformat() if i.event_date else None,
+                       "bookingDate": i.booking_date.isoformat() if i.booking_date else None,
+                       "bookingTime": i.booking_time.strftime("%H:%M") if i.booking_time else None,
                        "createdAt": utc_timestamp(i.created_at), "projectId": linked.get(i.id)} for i in inquiries],
     }
 
 
 @staff.post("/clients/{client_id}/inquiries/{inquiry_id}/project", status_code=201)
 def convert_inquiry(client_id: str, inquiry_id: str, data: InquiryProjectCreate, db: Session = Depends(get_db)):
+    if data.status == "Confirmed":
+        raise HTTPException(422, "Approve and reserve a date in the project workspace first.")
     user = db.get(PortalUser, client_id)
     inquiry = db.get(InquiryRecord, inquiry_id)
     if not user or not inquiry or inquiry.email.strip().lower() != user.email.lower():
@@ -399,6 +410,8 @@ def convert_inquiry(client_id: str, inquiry_id: str, data: InquiryProjectCreate,
 
 @staff.post("/projects", status_code=201)
 def create_project(data: ProjectCreate, db: Session = Depends(get_db)):
+    if data.status == "Confirmed":
+        raise HTTPException(422, "Approve and reserve a date in the project workspace first.")
     if not db.get(PortalUser, data.user_id):
         raise HTTPException(404, "Client not found")
     project = PortalProject(**data.model_dump())
@@ -412,8 +425,45 @@ def edit_project(project_id: str, data: ProjectEdit, db: Session = Depends(get_d
     project = db.get(PortalProject, project_id)
     if not project:
         raise HTTPException(404, "Project not found")
+    if data.status == "Confirmed" and not db.get(ProjectBooking, project_id):
+        raise HTTPException(422, "Approve and reserve a date in the project workspace first.")
     for key, value in data.model_dump().items():
         setattr(project, key, value)
+    db.commit()
+    return project_data(project, db)
+
+
+@staff.post("/projects/{project_id}/booking")
+def confirm_booking(project_id: str, data: BookingCreate, db: Session = Depends(get_db)):
+    start = booking_start(data.date, data.time)
+    lock_booking_schedule(db)
+    project = db.get(PortalProject, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    if db.get(ProjectBooking, project_id):
+        raise HTTPException(409, "This project already has a reservation. Release it before changing the time.")
+    if db.scalar(select(ProjectBooking.project_id).where(ProjectBooking.starts_at == start)):
+        raise HTTPException(409, "This date and time has already been booked. Please choose another time.")
+    db.add(ProjectBooking(project_id=project_id, starts_at=start, timezone_name=booking_zone_name()))
+    project.status = "Confirmed"
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "This date and time has already been booked. Please choose another time.") from exc
+    return project_data(project, db)
+
+
+@staff.delete("/projects/{project_id}/booking")
+def release_booking(project_id: str, db: Session = Depends(get_db)):
+    lock_booking_schedule(db)
+    project = db.get(PortalProject, project_id)
+    booking = db.get(ProjectBooking, project_id)
+    if not project or not booking:
+        raise HTTPException(404, "Reservation not found")
+    db.delete(booking)
+    if project.status == "Confirmed":
+        project.status = "Planning"
     db.commit()
     return project_data(project, db)
 

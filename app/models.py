@@ -1,7 +1,7 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from uuid import uuid4
 
-from sqlalchemy import Date, DateTime, String, Text, func
+from sqlalchemy import Date, DateTime, String, Text, Time, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -17,6 +17,8 @@ class InquiryRecord(Base):
     email: Mapped[str] = mapped_column(String(254), nullable=False)
     service_type: Mapped[str] = mapped_column(String(32), nullable=False)
     event_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    booking_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    booking_time: Mapped[time | None] = mapped_column(Time, nullable=True)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     draft_reply: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

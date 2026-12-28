@@ -142,3 +142,9 @@ Set `OPENAI_API_KEY` and `ADMIN_API_KEY` in the local `.env` file. The `OPENAI_M
 ## Customer inquiry page
 
 The page at `/` presents six service choices as selectable cards. Once a client chooses a service, the form updates its guidance and date label, then saves the inquiry through the API. It confirms receipt to the customer; only an authorized team member can prepare a service-specific AI reply draft for review. Drafts are not sent automatically. Secrets should be stored in environment variables and never committed to Git.
+
+### Booking approval
+
+Set `BOOKING_TIMEZONE` to the business's IANA time zone in Render before accepting bookings. It defaults to `UTC`. Keep the configured zone stable once bookings are in use. The forms display this zone.
+
+Clients can provide a preferred booking date and time together. In the team workspace, open a project and select **Approve & reserve** with the intended date and time. Subsequent inquiries for the same exact minute receive a 409 response and the customer is asked to choose another time. The team can release a reservation in the project workspace. Reservations apply across all services and cover one exact start time; duration and overlapping time ranges are not tracked. Target dates remain separate from booking times. Requests without a preferred booking time can still be submitted for review.

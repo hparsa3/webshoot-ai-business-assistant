@@ -5,6 +5,7 @@ import type { Service } from './data';
 import type { Message, PortalFile } from './data';
 import { teamDownload, teamRequest } from './team-api';
 import type { ClientDetail, StaffProject, TeamWorkspace } from './team-api';
+import { useBookingZone } from './booking';
 
 type Action = (operation: () => Promise<unknown>, message: string) => Promise<boolean>;
 const value = (data: FormData, key: string) => String(data.get(key) ?? '').trim();
@@ -49,7 +50,7 @@ function ConvertInquiry({ clientId, inquiry, keyValue, onCancel, onCreated }: {
   return <form className="panel team-form conversion-form" onSubmit={submit}>
     <h3>Review project details</h3><p className="muted">The client and service come from this inquiry.</p>
     <label className="field">Project name<input name="name" maxLength={150} defaultValue={serviceLabel(inquiry.service as Service) + ' project'} required /></label>
-    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.map(s => <option key={s}>{s}</option>)}</select></label>
+    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.filter(s => s !== 'Confirmed').map(s => <option key={s}>{s}</option>)}</select></label>
     <label className="field">Target date<input name="target" type="date" defaultValue={inquiry.eventDate ?? ''} required /></label>
     <label className="field">Next milestone<input name="milestone" maxLength={200} defaultValue="Project briefing" required /></label>
     {error && <p className="error" role="alert">{error}</p>}
@@ -97,6 +98,7 @@ function ClientProfile({ clientId, keyValue, onBack, onProject, onChanged }: {
         {detail.inquiries.map(i => <div className="profile-entry" key={i.id}><div><p className="eyebrow">{serviceLabel(i.service as Service)}</p>
           <h3>Project inquiry</h3><p className="profile-message">{i.message}</p><time>Received · {activityDate(i.createdAt)}</time>
           {i.eventDate && <small>Requested project date · {formatDate(i.eventDate)}</small>}
+          {i.bookingDate && i.bookingTime && <small>Preferred booking · {i.bookingDate} {i.bookingTime}</small>}
           {i.projectId ? <button className="button secondary compact" onClick={() => onProject(i.projectId!)}>Open project <Icon name="arrow" size={16} /></button>
             : converting !== i.id && <button className="button secondary compact" onClick={() => { setConverting(i.id); setNotice(''); }}>Create project</button>}
           {converting === i.id && <ConvertInquiry clientId={clientId} inquiry={i} keyValue={keyValue} onCancel={() => setConverting('')}
@@ -160,7 +162,7 @@ function CreateProject({ keyValue, workspace, run }: { keyValue: string; workspa
     <label className="field">Client<select name="client" required defaultValue=""><option value="" disabled>Select client</option>{workspace.users.map(u => <option key={u.id} value={u.id}>{u.name} · {u.email}</option>)}</select></label>
     <label className="field">Project name<input name="name" maxLength={150} required /></label>
     <label className="field">Service<select name="service">{services.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
-    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.map(s => <option key={s}>{s}</option>)}</select></label>
+    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.filter(s => s !== 'Confirmed').map(s => <option key={s}>{s}</option>)}</select></label>
     <label className="field">Target date<input name="target" type="date" required /></label>
     <label className="field">Next milestone<input name="milestone" maxLength={200} required /></label>
     <button className="button primary" disabled={!workspace.users.length}>Create project</button>
@@ -168,6 +170,7 @@ function CreateProject({ keyValue, workspace, run }: { keyValue: string; workspa
 }
 
 function ProjectManager({ project, keyValue, run, messages }: { project: StaffProject; keyValue: string; run: Action; messages: Message[] }) {
+  const bookingZone = useBookingZone();
   const [files, setFiles] = useState<PortalFile[]>([]);
   const [fileError, setFileError] = useState('');
   async function loadFiles() {
@@ -184,6 +187,12 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
     await run(() => teamRequest(keyValue, '/projects/' + project.id, 'PATCH', {
       status: value(data, 'status'), target: value(data, 'target'), milestone: value(data, 'milestone'),
     }), 'Project updated.');
+  }
+  async function approve(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const data = new FormData(e.currentTarget);
+    await run(() => teamRequest(keyValue, '/projects/' + project.id + '/booking', 'POST', {
+      date: value(data, 'date'), time: value(data, 'time'),
+    }), 'Project approved and time reserved.');
   }
   async function update(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const form = e.currentTarget; const data = new FormData(form);
@@ -205,8 +214,20 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
     if (ok) { form.reset(); await loadFiles(); }
   }
   return <div className="team-manager">
+    <section className="panel team-form"><h2>Booking approval</h2>
+      {project.booking ? <><p className="muted">Reserved · {project.booking.date} at {project.booking.time} · {project.booking.timeZone}</p>
+        <button className="button secondary" onClick={() => {
+          if (window.confirm('Release this reservation? The time will become available for other requests.'))
+            void run(() => teamRequest(keyValue, '/projects/' + project.id + '/booking', 'DELETE'), 'Reservation released.');
+        }}>Release reservation</button></> : <form onSubmit={approve}>
+        <p className="muted">Reserve one exact time for this project · {bookingZone || 'Loading time zone…'}</p>
+        <label className="field">Booking date<input name="date" type="date" required /></label>
+        <label className="field">Booking time<input name="time" type="time" step="60" required /></label>
+        <button className="button primary" disabled={!bookingZone}>Approve &amp; reserve</button>
+      </form>}
+    </section>
     <form className="panel team-form" onSubmit={edit}><h2>Project settings</h2>
-      <label className="field">Status<select name="status" defaultValue={project.status}>{statuses.map(s => <option key={s}>{s}</option>)}</select></label>
+      <label className="field">Status<select name="status" defaultValue={project.status}>{statuses.filter(s => s !== 'Confirmed' || !!project.booking).map(s => <option key={s}>{s}</option>)}</select></label>
       <label className="field">Target date<input name="target" type="date" defaultValue={project.target} required /></label>
       <label className="field">Next milestone<input name="milestone" defaultValue={project.milestone} maxLength={200} required /></label>
       <button className="button primary">Save settings</button>

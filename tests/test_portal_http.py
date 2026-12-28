@@ -41,7 +41,7 @@ class PortalHttpSmoke(unittest.TestCase):
                    "RENDER": "false"}
             process = subprocess.Popen(
                 [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
-                 "--port", str(port), "--lifespan", "on" if postgres else "off", "--log-level", "error"],
+                 "--port", str(port), "--lifespan", "on", "--log-level", "error"],
                 cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
             stream = None

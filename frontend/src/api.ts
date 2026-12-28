@@ -44,6 +44,8 @@ export interface InquiryPayload {
   email: string;
   service_type: Service;
   event_date: string | null;
+  booking_date: string | null;
+  booking_time: string | null;
   message: string;
 }
 export async function submitInquiry(payload: InquiryPayload): Promise<{ id: string; status: string }> {
