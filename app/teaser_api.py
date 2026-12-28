@@ -2,11 +2,8 @@ import hashlib
 import os
 import re
 import secrets
-import smtplib
-import ssl
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from email.message import EmailMessage
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
@@ -15,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .database import get_db
+from .mail import send_mail
 from .portal_api import current_user, mutation_guard, utc_timestamp
 from .portal_models import PortalMessage, PortalProject, PortalUpdate, PortalUser
 from .teaser_media import make_preview
@@ -190,21 +188,8 @@ def download(review_id: str, user: PortalUser = Depends(current_user), db: Sessi
 
 
 def send_email(to: str, title: str, url: str) -> bool:
-    host, sender = os.getenv("SMTP_HOST"), os.getenv("SMTP_FROM")
-    if not host or not sender:
-        return False
-    msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = sender, to, "Webshoot Inc. — your teaser is ready"
-    msg.set_content(f"Payment for {title} has been confirmed. Download your teaser here:\n{url}\nThis link expires in 7 days.")
-    try:
-        with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=15) as smtp:
-            smtp.starttls(context=ssl.create_default_context())
-            if os.getenv("SMTP_USERNAME"):
-                smtp.login(os.environ["SMTP_USERNAME"], os.getenv("SMTP_PASSWORD", ""))
-            smtp.send_message(msg)
-        return True
-    except (OSError, ValueError, smtplib.SMTPException):
-        return False
+    return send_mail(to, "Webshoot Inc. — your teaser is ready",
+                     f"Payment for {title} has been confirmed. Download your teaser here:\n{url}\nThis link expires in 7 days.")
 
 
 def issue_link(r: TeaserReview, request: Request, db: Session):

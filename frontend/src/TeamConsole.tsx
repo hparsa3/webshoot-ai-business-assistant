@@ -87,6 +87,15 @@ function ClientProfile({ clientId, keyValue, onBack, onProject, onChanged }: {
         <span className="profile-avatar">{detail.client.name.trim().split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase()}</span>
         <div><p className="eyebrow">Client profile</p><h1>{detail.client.name}</h1><a className="text-link" href={'mailto:' + detail.client.email}>{detail.client.email}</a></div>
       </div><div className="profile-login"><small>Last login</small><strong>{loginDateLabel(detail.client.lastLoginAt)}</strong></div></section>
+      {detail.client.invitationPending && <section className="panel profile-section">
+        <h2>Account invitation</h2><p className="muted">This client has not activated their account.</p>
+        <button className="button secondary" onClick={async () => {
+          try {
+            const result = await teamRequest<{ emailSent: boolean; inviteUrl: string }>(keyValue, '/users/' + clientId + '/invite', 'POST');
+            setNotice((result.emailSent ? 'Invitation emailed. ' : 'Email not sent. Share this private link. ') + result.inviteUrl);
+          } catch (err) { setError(err instanceof Error ? err.message : 'Invitation failed.'); }
+        }}>Issue new invitation</button>
+      </section>}
       <div className="profile-stats"><div><small>Assigned projects</small><strong>{detail.projects.length}</strong></div><div><small>Matching inquiries</small><strong>{detail.inquiries.length}</strong></div></div>
       <section className="panel profile-section"><h2>Projects</h2>
         {!detail.projects.length && <p className="muted">No projects assigned.</p>}
@@ -133,19 +142,29 @@ function TeamLogin({ signIn }: { signIn: (key: string) => Promise<void> }) {
 }
 
 function CreateClient({ keyValue, run }: { keyValue: string; run: Action }) {
+  const [manual, setManual] = useState(false);
+  const [result, setResult] = useState<{ emailSent: boolean; inviteUrl: string } | null>(null);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const form = e.currentTarget; const data = new FormData(form);
-    const ok = await run(() => teamRequest(keyValue, '/users', 'POST', {
-      name: value(data, 'name'), email: value(data, 'email'), password: String(data.get('password')),
-    }), 'Client account created.');
+    setResult(null);
+    const ok = await run(async () => {
+      const identity = { name: value(data, 'name'), email: value(data, 'email') };
+      if (manual) return teamRequest(keyValue, '/users', 'POST', { ...identity, password: String(data.get('password')) });
+      const invitation = await teamRequest<{ emailSent: boolean; inviteUrl: string }>(keyValue, '/invitations', 'POST', identity);
+      setResult(invitation);
+      return invitation;
+    }, manual ? 'Client account created.' : 'Client invitation created.');
     if (ok) form.reset();
   }
   return <form className="panel request-form team-form" onSubmit={submit}>
     <h2>Create client</h2>
     <label className="field">Name<input name="name" maxLength={100} required /></label>
     <label className="field">Email<input name="email" type="email" maxLength={254} required /></label>
-    <label className="field">Initial password<input name="password" type="password" minLength={12} maxLength={256} autoComplete="new-password" required /></label>
-    <button className="button primary">Create client</button>
+    <label className="field"><span><input type="checkbox" checked={manual} onChange={e => setManual(e.target.checked)} /> Set password manually</span></label>
+    {manual && <label className="field">Initial password<input name="password" type="password" minLength={12} maxLength={256} autoComplete="new-password" required /></label>}
+    <button className="button primary">{manual ? 'Create client' : 'Create invitation'}</button>
+    {result && <div role="status"><p>{result.emailSent ? 'Invitation emailed.' : 'Email was not sent. Share this private link securely.'}</p>
+      <label className="field">Invitation link · valid for 24 hours<input readOnly value={result.inviteUrl} onFocus={e => e.currentTarget.select()} /></label></div>}
   </form>;
 }
 

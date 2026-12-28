@@ -7,6 +7,7 @@ import { submitInquiry, portalRequest, PortalError, uploadProjectFile } from './
 import type { PortalUser, Workspace } from './api';
 import { TeamConsole } from './TeamConsole';
 import { TeaserReviews, DeliveryPage } from './TeaserReview';
+import { AccountAccess } from './AccountAccess';
 import { useBookingZone } from './booking';
 import './style.css';
 
@@ -203,7 +204,8 @@ function LoginScreen({ onLogin }: { onLogin: () => Promise<void> }) {
     <label className="field">Password<input type="password" name="password" autoComplete="current-password" required /></label>
     {error && <p role="alert" className="error">{error}</p>}
     <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-    <p className="muted">Contact your project team if you need an account.</p>
+    <p className="muted"><a className="text-link" href="#/forgot">Forgot password?</a></p>
+    <p className="muted">Contact your project team if you need an invitation.</p>
     <p className="muted"><a href="#/team" className="text-link">Team access</a></p>
   </form></main>;
 }
@@ -304,6 +306,11 @@ function App() {
       throw err;
     }
   }
+  const [accessMode, accessToken] = path.split('/');
+  if (accessMode === 'forgot' || accessMode === 'activate' || accessMode === 'reset')
+    return <AccountAccess key={path} mode={accessMode} token={accessToken} />;
+  if (accessMode === 'account-access-complete') return <main className="login-page"><section className="panel login-panel">
+    <h1>Password saved</h1><a className="button primary" href="#/overview">Continue to sign in</a></section></main>;
   if (path.split('/')[0] === 'delivery') return <DeliveryPage token={path.split('/')[1] || ''} />;
   if (path.split('/')[0] === 'team') return <TeamConsole clientId={path.split('/')[1] === 'clients' ? path.split('/')[2] : undefined} />;
   if (loading) return <main className="login-page"><p role="status">Loading workspace…</p></main>;

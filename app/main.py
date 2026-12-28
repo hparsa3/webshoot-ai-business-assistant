@@ -24,6 +24,7 @@ from .portal_models import ProjectBooking
 from .booking import booking_start, booking_zone_name, lock_booking_schedule
 from .portal_api import router as portal_router, staff as portal_staff
 from .teaser_api import router as teaser_router, staff as teaser_staff
+from .account_api import router as account_router, staff as account_staff
 
 
 logger = logging.getLogger(__name__)
@@ -116,6 +117,8 @@ app.include_router(portal_router)
 app.include_router(portal_staff, dependencies=[Depends(require_admin_key)])
 app.include_router(teaser_router)
 app.include_router(teaser_staff, dependencies=[Depends(require_admin_key)])
+app.include_router(account_router)
+app.include_router(account_staff, dependencies=[Depends(require_admin_key)])
 
 
 @app.get("/booking-config", tags=["booking"])

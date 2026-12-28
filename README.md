@@ -168,3 +168,11 @@ Set the following environment variables in Render to enable automatic delivery e
 Without working SMTP settings, the team receives a private link to copy and share manually after confirming payment. Keep the link private. Verify your SMTP provider permits the sender address. Keep all credentials in environment variables.
 
 Preview processing runs in the web service. If a deployment interrupts processing, use **Retry interrupted preview** after confirming the old job is no longer running. Large videos consume database space and processing memory. For higher volumes, use private object storage and a separate job worker. Browser download controls are hidden for the preview and the watermark is embedded in the video; screen recording remains possible.
+
+## Client onboarding and password recovery
+
+In **Team workspace → Create client**, choose **Create invitation**. The client receives a single-use activation link and sets their own password (minimum 12 characters). Invitations expire after 24 hours. Open the client profile to issue a replacement. Existing accounts and the manual password option continue to work.
+
+The sign-in screen includes **Forgot password?**. Reset links expire after 30 minutes and invalidate existing sessions when used. The response does not reveal whether an email belongs to an account.
+
+For production, set `PUBLIC_PORTAL_URL` to the HTTPS portal URL (for example `https://webshoot-ai-business-assistant.onrender.com/portal`) and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, and your SMTP credentials in Render. Invitation links can be shared privately by the team if email delivery is unavailable. Password recovery requires working SMTP. Never put SMTP credentials or private links in Git.

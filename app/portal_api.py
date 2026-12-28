@@ -167,7 +167,8 @@ def staff_user_data(user: PortalUser) -> dict:
     last_login = user.last_login_at
     if last_login and last_login.tzinfo is None:
         last_login = last_login.replace(tzinfo=timezone.utc)
-    return {**user_data(user), "lastLoginAt": last_login.isoformat() if last_login else None}
+    return {**user_data(user), "lastLoginAt": last_login.isoformat() if last_login else None,
+            "invitationPending": user.password_hash == "!pending"}
 
 
 def utc_timestamp(value: datetime | None) -> str | None:
@@ -227,7 +228,7 @@ def download_attachment(file: PortalAttachment) -> Response:
 def login(data: Login, request: Request, response: Response, db: Session = Depends(get_db)):
     throttle(request)
     user = db.scalar(select(PortalUser).where(PortalUser.email == data.email))
-    valid = verify_password(data.password, user.password_hash if user else _dummy_hash)
+    valid = verify_password(data.password, user.password_hash if user and user.password_hash != "!pending" else _dummy_hash)
     if not user or not valid:
         raise HTTPException(401, "Invalid email or password.")
     old_token = request.cookies.get(COOKIE)
