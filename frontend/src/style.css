@@ -192,6 +192,29 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .team-client-row strong, .team-client-row small { display: block; }
 .team-client-row small { color: var(--muted); }
 .team-client-row .text-link { display: block; background: none; border: 0; padding: 4px 0; text-align: left; }
+.client-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; }
+.client-filters .field { flex: 1 1 150px; }
+.client-profile { display: grid; gap: 20px; }
+.profile-actions, .profile-identity, .profile-header, .profile-entry { display: flex; align-items: center; gap: 16px; }
+.profile-actions, .profile-header, .profile-entry { justify-content: space-between; }
+.profile-actions .text-link { display: inline-flex; align-items: center; gap: 6px; }
+.profile-header { flex-wrap: wrap; background: radial-gradient(ellipse at top right, #eee2c8, transparent 45%), var(--white); }
+.profile-identity { min-width: 0; overflow-wrap: anywhere; }
+.profile-avatar { width: 68px; height: 68px; flex: 0 0 68px; display: grid; place-items: center; border-radius: 50%; background: #302b20; color: #f3d58c; font-size: 24px; font-weight: 700; }
+.profile-identity .eyebrow { margin-bottom: 4px; }
+.profile-identity h1 { font-size: clamp(26px, 3vw, 38px); margin-bottom: 5px; }
+.profile-login, .profile-stats > div { display: grid; gap: 5px; }
+.profile-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 12px; background: var(--dark); color: #f8f3e8; overflow: hidden; }
+.profile-stats > div { padding: 18px 24px; }
+.profile-stats > div + div { border-left: 1px solid #414137; }
+.profile-stats small { color: #d2cabb; }
+.profile-stats strong { font-size: 30px; color: #f0d392; }
+.profile-section h2 { margin-bottom: 10px; }
+.profile-entry { align-items: flex-start; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 18px 0; margin-top: 12px; overflow-wrap: anywhere; }
+.profile-entry > div { flex: 1 1 220px; min-width: 0; }
+.profile-entry .eyebrow { margin-bottom: 5px; }
+.profile-entry time, .profile-entry small { display: block; margin-top: 7px; color: var(--muted); font-size: 13px; }
+.profile-message { white-space: pre-wrap; margin-top: 8px; line-height: 1.55; }
 .live-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .live-status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #aa7931; }
 .live-status.live::before { background: #316b4e; }

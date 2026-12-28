@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import Date, DateTime, ForeignKey, LargeBinary, Integer, String, Text, func
@@ -17,6 +17,7 @@ class PortalUser(Base):
     email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class PortalSession(Base):
@@ -35,6 +36,9 @@ class PortalProject(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     target: Mapped[date] = mapped_column(Date, nullable=False)
     milestone: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=lambda: datetime.now(timezone.utc)
+    )
 
 
 class PortalUpdate(Base):

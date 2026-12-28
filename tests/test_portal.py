@@ -4,18 +4,44 @@ from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
-from app.main import app
+from app.main import app, ensure_portal_login_column, ensure_portal_project_date_column
+from app.models import InquiryRecord
 from app.portal_models import PortalProject, PortalSession, PortalUser
 from app.portal_security import hash_password, token_hash
 from app.portal_events import event_stream, snapshot
 
 
 class PortalTests(unittest.TestCase):
+    def test_existing_clients_survive_login_column_migration(self):
+        engine = create_engine("sqlite://")
+        try:
+            with engine.begin() as connection:
+                connection.execute(text("CREATE TABLE portal_users (id TEXT PRIMARY KEY, name TEXT)"))
+                connection.execute(text("INSERT INTO portal_users VALUES ('existing', 'Existing client')"))
+                ensure_portal_login_column(connection)
+                ensure_portal_login_column(connection)
+                row = connection.execute(text("SELECT name, last_login_at FROM portal_users WHERE id = 'existing'" )).one()
+                self.assertEqual(tuple(row), ("Existing client", None))
+        finally:
+            engine.dispose()
+
+    def test_existing_projects_survive_date_column_migration(self):
+        engine = create_engine("sqlite://")
+        try:
+            with engine.begin() as connection:
+                connection.execute(text("CREATE TABLE portal_projects (id TEXT PRIMARY KEY)"))
+                connection.execute(text("INSERT INTO portal_projects VALUES ('old')"))
+                ensure_portal_project_date_column(connection)
+                ensure_portal_project_date_column(connection)
+                self.assertEqual(tuple(connection.execute(text("SELECT id, created_at FROM portal_projects")).one()), ("old", None))
+        finally:
+            engine.dispose()
+
     def setUp(self):
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         Base.metadata.create_all(self.engine)
@@ -74,6 +100,43 @@ class PortalTests(unittest.TestCase):
         self.assertIn(self.client.post("/portal-admin/users", json={
             "email": "c@example.com", "name": "Client C", "password": "test-password-789"
         }).status_code, (401, 503))
+
+    def test_staff_last_login_only_records_successful_signins(self):
+        with patch.dict("os.environ", {"ADMIN_API_KEY": "test-admin-key-for-tests"}):
+            headers = {"X-Admin-Key": "test-admin-key-for-tests"}
+            def users():
+                return {u["id"]: u for u in self.client.get("/portal-admin/workspace", headers=headers).json()["users"]}
+            self.assertIsNone(users()["a"]["lastLoginAt"])
+            self.client.post("/portal-api/login", headers=self.headers, json={"email": "a@example.com", "password": "wrong"})
+            self.assertIsNone(users()["a"]["lastLoginAt"])
+            response = self.client.post("/portal-api/login", headers=self.headers, json={
+                "email": "a@example.com", "password": "test-password-123"
+            })
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNotNone(datetime.fromisoformat(users()["a"]["lastLoginAt"]).tzinfo)
+            self.assertIsNone(users()["b"]["lastLoginAt"])
+            self.assertNotIn("lastLoginAt", response.json())
+
+    def test_staff_client_profile_is_protected_and_scoped(self):
+        with self.sessions() as db:
+            db.add_all([
+                InquiryRecord(client_name="A", email=" A@EXAMPLE.COM ", service_type="website_design", message="A request"),
+                InquiryRecord(client_name="B", email="b@example.com", service_type="photography", message="B request"),
+            ])
+            db.commit()
+        self.assertIn(self.client.get("/portal-admin/clients/a").status_code, (401, 503))
+        with patch.dict("os.environ", {"ADMIN_API_KEY": "test-admin-key-for-tests"}):
+            headers = {"X-Admin-Key": "test-admin-key-for-tests"}
+            response = self.client.get("/portal-admin/clients/a", headers=headers)
+            self.assertEqual(response.status_code, 200)
+            data = response.json()
+            self.assertEqual(data["client"]["id"], "a")
+            self.assertEqual([p["id"] for p in data["projects"]], ["pa"])
+            self.assertIsNotNone(data["projects"][0]["createdAt"])
+            self.assertEqual([i["message"] for i in data["inquiries"]], ["A request"])
+            self.assertIsNotNone(data["inquiries"][0]["createdAt"])
+            self.assertNotIn("password_hash", response.text)
+            self.assertEqual(self.client.get("/portal-admin/clients/missing", headers=headers).status_code, 404)
 
     def test_staff_provisioning_and_updates(self):
         with patch.dict("os.environ", {"ADMIN_API_KEY": "test-admin-key-for-tests"}):

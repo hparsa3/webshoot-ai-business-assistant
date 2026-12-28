@@ -11,11 +11,12 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .database import get_db, SessionLocal
+from .models import InquiryRecord
 from .portal_events import event_stream, snapshot
 from .portal_models import PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser
 from .portal_security import hash_password, token_hash, verify_password
@@ -148,6 +149,21 @@ def user_data(user: PortalUser) -> dict:
     return {"id": user.id, "name": user.name, "email": user.email}
 
 
+def staff_user_data(user: PortalUser) -> dict:
+    last_login = user.last_login_at
+    if last_login and last_login.tzinfo is None:
+        last_login = last_login.replace(tzinfo=timezone.utc)
+    return {**user_data(user), "lastLoginAt": last_login.isoformat() if last_login else None}
+
+
+def utc_timestamp(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat()
+
+
 def attachment_data(file: PortalAttachment) -> dict:
     size = f"{file.size_bytes / (1024 * 1024):.1f} MB" if file.size_bytes >= 1024 * 1024 else f"{max(1, (file.size_bytes + 1023) // 1024)} KB"
     return {"id": file.id, "projectId": file.project_id, "name": file.name, "size": size,
@@ -205,6 +221,7 @@ def login(data: Login, request: Request, response: Response, db: Session = Depen
         db.execute(delete(PortalSession).where(PortalSession.token_hash == token_hash(old_token)))
     db.execute(delete(PortalSession).where(PortalSession.expires_at <= datetime.now(timezone.utc)))
     token = secrets.token_urlsafe(32)
+    user.last_login_at = datetime.now(timezone.utc)
     db.add(PortalSession(token_hash=token_hash(token), user_id=user.id,
                          expires_at=datetime.now(timezone.utc) + timedelta(seconds=SESSION_SECONDS)))
     db.commit()
@@ -329,10 +346,28 @@ def staff_workspace(db: Session = Depends(get_db)):
     projects = db.scalars(select(PortalProject).order_by(PortalProject.name)).all()
     messages = db.scalars(select(PortalMessage).order_by(PortalMessage.created_at)).all()
     return {
-        "users": [user_data(user) for user in users],
+        "users": [staff_user_data(user) for user in users],
         "projects": [{**project_data(project, db), "userId": project.user_id} for project in projects],
         "messages": [{"id": m.id, "projectId": m.project_id, "author": m.author,
                       "text": m.text, "time": m.created_at.isoformat()} for m in messages],
+    }
+
+
+@staff.get("/clients/{client_id}")
+def staff_client_detail(client_id: str, db: Session = Depends(get_db)):
+    user = db.get(PortalUser, client_id)
+    if not user:
+        raise HTTPException(404, "Client not found")
+    projects = db.scalars(select(PortalProject).where(PortalProject.user_id == user.id)
+                          .order_by(PortalProject.created_at.desc().nulls_last())).all()
+    inquiries = db.scalars(select(InquiryRecord).where(func.lower(func.trim(InquiryRecord.email)) == user.email.lower())
+                         .order_by(InquiryRecord.created_at.desc())).all()
+    return {
+        "client": staff_user_data(user),
+        "projects": [{**project_data(p, db), "userId": user.id, "createdAt": utc_timestamp(p.created_at)} for p in projects],
+        "inquiries": [{"id": i.id, "service": i.service_type, "message": i.message,
+                       "eventDate": i.event_date.isoformat() if i.event_date else None,
+                       "createdAt": utc_timestamp(i.created_at)} for i in inquiries],
     }
 
 

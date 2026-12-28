@@ -1,12 +1,73 @@
 import React, { useEffect, useState } from 'react';
 import { Icon } from './icons';
-import { services, statuses, formatDate } from './data';
+import { services, statuses, formatDate, serviceLabel } from './data';
+import type { Service } from './data';
 import type { Message, PortalFile } from './data';
 import { teamDownload, teamRequest } from './team-api';
-import type { StaffProject, TeamWorkspace } from './team-api';
+import type { ClientDetail, StaffProject, TeamWorkspace } from './team-api';
 
 type Action = (operation: () => Promise<unknown>, message: string) => Promise<boolean>;
 const value = (data: FormData, key: string) => String(data.get(key) ?? '').trim();
+
+function loginDateKey(timestamp: string | null) {
+  if (!timestamp) return '';
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function loginDateLabel(timestamp: string | null) {
+  return timestamp && loginDateKey(timestamp) ? new Date(timestamp).toLocaleString() : 'No recorded login';
+}
+
+function activityDate(timestamp: string | null) {
+  if (!timestamp) return 'Date not recorded';
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? 'Date not recorded' : date.toLocaleString(undefined, {
+    year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+}
+
+function ClientProfile({ clientId, keyValue, onBack, onProject }: {
+  clientId: string; keyValue: string; onBack: () => void; onProject: (id: string) => void;
+}) {
+  const [detail, setDetail] = useState<ClientDetail | null>(null);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setDetail(null); setError('');
+    teamRequest<ClientDetail>(keyValue, '/clients/' + encodeURIComponent(clientId))
+      .then(data => { if (active) setDetail(data); })
+      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Unable to load client.'); });
+    return () => { active = false; };
+  }, [clientId, keyValue, refresh]);
+  return <div className="client-profile">
+    <div className="profile-actions"><a className="text-link" href="#/team" onClick={onBack}><Icon name="back" size={16} /> Clients</a>
+      <button className="button secondary compact" onClick={() => setRefresh(n => n + 1)}>Refresh</button></div>
+    {error && <p className="error" role="alert">{error}</p>}
+    {!detail && !error && <p role="status">Loading client profile…</p>}
+    {detail && <>
+      <section className="panel profile-header"><div className="profile-identity">
+        <span className="profile-avatar">{detail.client.name.trim().split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase()}</span>
+        <div><p className="eyebrow">Client profile</p><h1>{detail.client.name}</h1><a className="text-link" href={'mailto:' + detail.client.email}>{detail.client.email}</a></div>
+      </div><div className="profile-login"><small>Last login</small><strong>{loginDateLabel(detail.client.lastLoginAt)}</strong></div></section>
+      <div className="profile-stats"><div><small>Assigned projects</small><strong>{detail.projects.length}</strong></div><div><small>Matching inquiries</small><strong>{detail.inquiries.length}</strong></div></div>
+      <section className="panel profile-section"><h2>Projects</h2>
+        {!detail.projects.length && <p className="muted">No projects assigned.</p>}
+        {detail.projects.map(p => <div className="profile-entry" key={p.id}><div><p className="eyebrow">{serviceLabel(p.service)}</p>
+          <h3>{p.name}</h3><p className="muted">{p.status} · Target {formatDate(p.target)}</p>
+          <time>Created · {activityDate(p.createdAt)}</time></div><button className="button secondary compact" onClick={() => onProject(p.id)}>Open project <Icon name="arrow" size={16} /></button></div>)}
+      </section>
+      <section className="panel profile-section"><h2>Inquiry history</h2><p className="muted">Requests matched by email address. Email ownership is not verified for public inquiries.</p>
+        {!detail.inquiries.length && <p className="muted">No matching inquiries.</p>}
+        {detail.inquiries.map(i => <div className="profile-entry" key={i.id}><div><p className="eyebrow">{serviceLabel(i.service as Service)}</p>
+          <h3>Project inquiry</h3><p className="profile-message">{i.message}</p><time>Received · {activityDate(i.createdAt)}</time>
+          {i.eventDate && <small>Requested project date · {formatDate(i.eventDate)}</small>}</div></div>)}
+      </section>
+    </>}
+  </div>;
+}
 
 function TeamBrand() {
   return <div className="sidebar-brand"><span className="brand-mark"><img src="/static/images/webshoot-inc-logo.png" alt="" /></span><span><strong>Webshoot Inc.</strong><small>Team workspace</small></span></div>;
@@ -130,11 +191,13 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
   </div>;
 }
 
-export function TeamConsole() {
+export function TeamConsole({ clientId }: { clientId?: string }) {
   const [keyValue, setKeyValue] = useState('');
   const [workspace, setWorkspace] = useState<TeamWorkspace | null>(null);
   const [section, setSection] = useState<'projects' | 'clients' | 'client' | 'create'>('projects');
   const [clientSearch, setClientSearch] = useState('');
+  const [loginYear, setLoginYear] = useState('');
+  const [loginDate, setLoginDate] = useState('');
   const [selected, setSelected] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -171,9 +234,17 @@ export function TeamConsole() {
   };
   if (!workspace) return <TeamLogin signIn={signIn} />;
   const project = workspace.projects.find(p => p.id === selected);
+  const loginYears = [...new Set(workspace.users.map(u => loginDateKey(u.lastLoginAt).slice(0, 4)).filter(Boolean))].sort().reverse();
+  const matchingClients = workspace.users.filter(u => {
+    const day = loginDateKey(u.lastLoginAt);
+    return (u.name + ' ' + u.email).toLowerCase().includes(clientSearch.trim().toLowerCase())
+      && (!loginYear || day.startsWith(loginYear + '-')) && (!loginDate || day === loginDate);
+  });
   return <div className="team-shell">
     <header className="team-header"><TeamBrand /><div className="actions"><a href="#/overview" className="button secondary">Client portal</a><button className="button secondary" onClick={() => { setKeyValue(''); setWorkspace(null); setSelected(''); setSection('projects'); setNotice(''); setError(''); }}>Sign out</button></div></header>
     <main className="content">
+      {clientId ? <ClientProfile clientId={clientId} keyValue={keyValue}
+        onBack={() => setSection('clients')} onProject={id => { setSelected(id); setSection('projects'); window.location.hash = '/team'; }} /> : <>
       <div className="page-heading"><div><p className="eyebrow">Webshoot Inc.</p><h1>Team workspace</h1><p className="subtitle">Manage client accounts and projects.</p></div><span className={'live-status ' + (connected ? 'live' : 'reconnecting')} role="status">{connected ? 'Auto-refresh on' : 'Refresh interrupted'}</span></div>
       <div className="filters">{(['projects', 'clients', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setNotice(''); setError(''); }}>{['Projects', 'Clients', 'Create client', 'Create project'][i]}</button>)}</div>
       {busy && <p role="status">Saving…</p>}{notice && <p className="success-text" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
@@ -181,15 +252,22 @@ export function TeamConsole() {
       {section === 'clients' && <section className="panel team-project-list">
         <h2>Clients ({workspace.users.length})</h2>
         <label className="field">Search clients<input type="search" value={clientSearch} onChange={e => setClientSearch(e.target.value)} placeholder="Name or email" /></label>
+        <div className="client-filters">
+          <label className="field">Last login year<select value={loginYear} onChange={e => { setLoginYear(e.target.value); setLoginDate(''); }}>
+            <option value="">All years</option>{loginYears.map(year => <option key={year} value={year}>{year}</option>)}
+          </select></label>
+          <label className="field">Last login date<input type="date" value={loginDate} onChange={e => { setLoginDate(e.target.value); setLoginYear(''); }} /></label>
+          <button className="button secondary" onClick={() => { setClientSearch(''); setLoginYear(''); setLoginDate(''); }}>Clear filters</button>
+        </div>
         {!workspace.users.length && <p className="muted">No clients yet. Use Create client to add one.</p>}
-        {workspace.users.filter(u => (u.name + ' ' + u.email).toLowerCase().includes(clientSearch.trim().toLowerCase())).map(u => {
+        {matchingClients.map(u => {
           const projects = workspace.projects.filter(p => p.userId === u.id);
           return <div className="team-client-row" key={u.id}>
-            <div><strong>{u.name}</strong><small>{u.email}</small><small>{projects.length} project{projects.length === 1 ? '' : 's'}</small></div>
+            <div><strong><a className="text-link" href={'#/team/clients/' + encodeURIComponent(u.id)}>{u.name} →</a></strong><small>{u.email}</small><small>Last login · {loginDateLabel(u.lastLoginAt)}</small><small>{projects.length} project{projects.length === 1 ? '' : 's'}</small></div>
             <div>{projects.map(p => <button className="text-link" key={p.id} onClick={() => { setSelected(p.id); setSection('projects'); }}>{p.name} →</button>)}</div>
           </div>;
         })}
-        {workspace.users.length > 0 && !workspace.users.some(u => (u.name + ' ' + u.email).toLowerCase().includes(clientSearch.trim().toLowerCase())) && <p className="muted">No matching clients.</p>}
+        {workspace.users.length > 0 && !matchingClients.length && <p className="muted">No matching clients.</p>}
       </section>}
       {section === 'create' && <CreateProject keyValue={keyValue} workspace={workspace} run={run} />}
       {section === 'projects' && <>
@@ -200,6 +278,7 @@ export function TeamConsole() {
           </button>)}
         </section>
         {project && <ProjectManager key={project.id} project={project} keyValue={keyValue} run={run} messages={workspace.messages} />}
+      </>}
       </>}
     </main>
   </div>;

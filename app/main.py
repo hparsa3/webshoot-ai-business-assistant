@@ -14,7 +14,7 @@ from fastapi.security import APIKeyHeader
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -67,6 +67,20 @@ SERVICE_DETAILS = {
 }
 
 
+def ensure_portal_login_column(connection):
+    if connection.dialect.name == "postgresql":
+        connection.execute(text("ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ"))
+    elif "last_login_at" not in {column["name"] for column in inspect(connection).get_columns("portal_users")}:
+        connection.execute(text("ALTER TABLE portal_users ADD COLUMN last_login_at DATETIME"))
+
+
+def ensure_portal_project_date_column(connection):
+    if connection.dialect.name == "postgresql":
+        connection.execute(text("ALTER TABLE portal_projects ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ"))
+    elif "created_at" not in {column["name"] for column in inspect(connection).get_columns("portal_projects")}:
+        connection.execute(text("ALTER TABLE portal_projects ADD COLUMN created_at DATETIME"))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -74,6 +88,8 @@ async def lifespan(_: FastAPI):
         connection.execute(
             text("ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS draft_reply TEXT")
         )
+        ensure_portal_login_column(connection)
+        ensure_portal_project_date_column(connection)
     yield
 
 app = FastAPI(

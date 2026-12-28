@@ -2,7 +2,13 @@ import type { Message, PortalFile, Project } from './data';
 import type { PortalUser } from './api';
 
 export interface StaffProject extends Project { userId: string }
-export interface TeamWorkspace { users: PortalUser[]; projects: StaffProject[]; messages: Message[] }
+export interface StaffUser extends PortalUser { lastLoginAt: string | null }
+export interface TeamWorkspace { users: StaffUser[]; projects: StaffProject[]; messages: Message[] }
+export interface ClientDetail {
+  client: StaffUser;
+  projects: (StaffProject & { createdAt: string | null })[];
+  inquiries: { id: string; service: string; message: string; eventDate: string | null; createdAt: string | null }[];
+}
 
 export async function teamRequest<T>(key: string, path: string, method = 'GET', data?: unknown): Promise<T> {
   const raw = data instanceof File;

@@ -271,7 +271,7 @@ function App() {
       throw err;
     }
   }
-  if (path.split('/')[0] === 'team') return <TeamConsole />;
+  if (path.split('/')[0] === 'team') return <TeamConsole clientId={path.split('/')[1] === 'clients' ? path.split('/')[2] : undefined} />;
   if (loading) return <main className="login-page"><p role="status">Loading workspace…</p></main>;
   if (!workspace && error) return <main className="login-page"><div className="panel"><p role="alert" className="error">{error}</p><button className="button primary" onClick={refresh}>Retry</button></div></main>;
   if (!workspace) return <LoginScreen onLogin={refresh} />;
