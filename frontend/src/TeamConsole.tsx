@@ -133,7 +133,8 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
 export function TeamConsole() {
   const [keyValue, setKeyValue] = useState('');
   const [workspace, setWorkspace] = useState<TeamWorkspace | null>(null);
-  const [section, setSection] = useState<'projects' | 'client' | 'create'>('projects');
+  const [section, setSection] = useState<'projects' | 'clients' | 'client' | 'create'>('projects');
+  const [clientSearch, setClientSearch] = useState('');
   const [selected, setSelected] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -174,9 +175,22 @@ export function TeamConsole() {
     <header className="team-header"><TeamBrand /><div className="actions"><a href="#/overview" className="button secondary">Client portal</a><button className="button secondary" onClick={() => { setKeyValue(''); setWorkspace(null); setSelected(''); setSection('projects'); setNotice(''); setError(''); }}>Sign out</button></div></header>
     <main className="content">
       <div className="page-heading"><div><p className="eyebrow">Webshoot Inc.</p><h1>Team workspace</h1><p className="subtitle">Manage client accounts and projects.</p></div><span className={'live-status ' + (connected ? 'live' : 'reconnecting')} role="status">{connected ? 'Auto-refresh on' : 'Refresh interrupted'}</span></div>
-      <div className="filters">{(['projects', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setNotice(''); setError(''); }}>{['Projects', 'Create client', 'Create project'][i]}</button>)}</div>
+      <div className="filters">{(['projects', 'clients', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setNotice(''); setError(''); }}>{['Projects', 'Clients', 'Create client', 'Create project'][i]}</button>)}</div>
       {busy && <p role="status">Saving…</p>}{notice && <p className="success-text" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
       {section === 'client' && <CreateClient keyValue={keyValue} run={run} />}
+      {section === 'clients' && <section className="panel team-project-list">
+        <h2>Clients ({workspace.users.length})</h2>
+        <label className="field">Search clients<input type="search" value={clientSearch} onChange={e => setClientSearch(e.target.value)} placeholder="Name or email" /></label>
+        {!workspace.users.length && <p className="muted">No clients yet. Use Create client to add one.</p>}
+        {workspace.users.filter(u => (u.name + ' ' + u.email).toLowerCase().includes(clientSearch.trim().toLowerCase())).map(u => {
+          const projects = workspace.projects.filter(p => p.userId === u.id);
+          return <div className="team-client-row" key={u.id}>
+            <div><strong>{u.name}</strong><small>{u.email}</small><small>{projects.length} project{projects.length === 1 ? '' : 's'}</small></div>
+            <div>{projects.map(p => <button className="text-link" key={p.id} onClick={() => { setSelected(p.id); setSection('projects'); }}>{p.name} →</button>)}</div>
+          </div>;
+        })}
+        {workspace.users.length > 0 && !workspace.users.some(u => (u.name + ' ' + u.email).toLowerCase().includes(clientSearch.trim().toLowerCase())) && <p className="muted">No matching clients.</p>}
+      </section>}
       {section === 'create' && <CreateProject keyValue={keyValue} workspace={workspace} run={run} />}
       {section === 'projects' && <>
         <section className="panel team-project-list"><h2>Projects</h2>
