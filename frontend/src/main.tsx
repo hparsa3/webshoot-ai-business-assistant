@@ -14,6 +14,7 @@ type Page = 'overview' | 'projects' | 'files' | 'messages' | 'account' | 'notifi
 const navigation: { page: Page; label: string; icon: string }[] = [
   { page: 'overview', label: 'Overview', icon: 'grid' },
   { page: 'projects', label: 'My projects', icon: 'folder' },
+  { page: 'request', label: 'Start a Project', icon: 'plus' },
   { page: 'files', label: 'Files', icon: 'file' },
   { page: 'reviews', label: 'Teaser reviews', icon: 'video' },
   { page: 'messages', label: 'Messages', icon: 'message' },
@@ -46,7 +47,7 @@ function ProjectCard({ project }: { project: Project }) {
 }
 function Overview({ projects, files, messages, user }: { projects: Project[]; files: PortalFile[]; messages: Message[]; user: PortalUser }) {
   return <>
-    <Heading eyebrow="Client workspace" title={'Welcome, ' + user.name.split(' ')[0]} subtitle="Here’s what’s happening across your projects." action={<LinkButton to="request" icon="plus">New project request</LinkButton>} />
+    <Heading eyebrow="Client workspace" title={'Welcome, ' + user.name.split(' ')[0]} subtitle="Here’s what’s happening across your projects." action={<LinkButton to="request" icon="plus">Start a Project</LinkButton>} />
     <div className="summary-strip">
       <div><span>Active projects</span><strong>{projects.filter(p => p.status !== 'Completed').length.toString().padStart(2, '0')}</strong></div>
       <div><span>Awaiting feedback</span><strong>{projects.filter(p => p.status === 'Awaiting feedback').length.toString().padStart(2, '0')}</strong></div>
@@ -71,7 +72,7 @@ function Empty({ title, text }: { title: string; text: string }) { return <div c
 function Projects({ projects }: { projects: Project[] }) {
   const [filter, setFilter] = useState('All projects');
   const visible = projects.filter(p => filter === 'All projects' || p.status === filter);
-  return <><Heading eyebrow="Workspace" title="My projects" subtitle="Track progress and see the next step for each project." action={<LinkButton to="request" icon="plus">New project request</LinkButton>} />
+  return <><Heading eyebrow="Workspace" title="My projects" subtitle="Track progress and see the next step for each project." action={<LinkButton to="request" icon="plus">Start a Project</LinkButton>} />
     <div className="filters" aria-label="Filter projects">{['All projects', ...statuses].map(s => <button key={s} className={filter === s ? 'selected' : ''} aria-pressed={filter === s} onClick={() => setFilter(s)}>{s}</button>)}</div>
     {visible.length ? <div className="project-grid">{visible.map(p => <ProjectCard key={p.id} project={p} />)}</div> : <Empty title="No matching projects" text="Choose another status to see more projects." />}<StatusKey />
   </>;
@@ -149,7 +150,7 @@ function Messages({ projects, messages, id, send }: { projects: Project[]; messa
       <form onSubmit={async e => { e.preventDefault(); if (draft.trim()) { const ok = await send(project.id, draft.trim()); if (ok) setDraft(''); } }}><label className="field">Your message<textarea value={draft} maxLength={2000} onChange={e => setDraft(e.target.value)} required placeholder="Write a message…" /></label><button className="button primary" disabled={!draft.trim()}>Send message <Icon name="arrow" size={16} /></button></form>
     </section></>;
 }
-function RequestForm() {
+function RequestForm({ user }: { user: PortalUser }) {
   const bookingZone = useBookingZone();
   const [bookingDay, setBookingDay] = useState('');
   const [bookingClock, setBookingClock] = useState('');
@@ -166,11 +167,11 @@ function RequestForm() {
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not save your request.'); }
     finally { setBusy(false); }
   }
-  return <><Heading eyebrow="Creative services" title="New project request" subtitle="Choose a service and tell us what you have in mind." />
+  return <><Heading eyebrow="Creative services" title="Start a Project" subtitle="Choose a service and tell us what you have in mind." />
     {receipt ? <div className="panel success-panel"><span className="square-icon"><Icon name="check" /></span><h2>Request received</h2><p>Your request was saved for the Webshoot Inc. team to review.</p><small>Reference {receipt}</small><div className="actions"><LinkButton to="overview">Back to overview</LinkButton><button className="button secondary" onClick={() => { setReceipt(''); setService(''); setBookingDay(''); setBookingClock(''); }}>New request</button></div></div> :
       <form className="panel request-form" onSubmit={submit}>
         <fieldset><legend>1. Choose a service</legend><div className="service-grid">{services.map(s => <label key={s.id} className={'service-option ' + (service === s.id ? 'active' : '')}><input type="radio" name="service" value={s.id} checked={service === s.id} onChange={() => setService(s.id)} required /><span><strong>{s.label}</strong><small>{s.description}</small></span></label>)}</div></fieldset>
-        <fieldset><legend>2. Project details</legend><div className="form-grid"><label className="field">Your name<input name="name" minLength={2} maxLength={100} autoComplete="name" required /></label><label className="field">Email address<input name="email" type="email" maxLength={254} autoComplete="email" required /></label></div>
+        <fieldset><legend>2. Project details</legend><div className="form-grid"><label className="field">Your name<input name="name" minLength={2} maxLength={100} autoComplete="name" defaultValue={user.name} readOnly required /></label><label className="field">Email address<input name="email" type="email" maxLength={254} autoComplete="email" defaultValue={user.email} readOnly required /></label></div>
           <label className="field">Target date (optional)<input name="date" type="date" /></label>
           <p className="muted">Preferred booking time (optional) · {bookingZone || 'Loading time zone…'}</p>
           <div className="form-grid"><label className="field">Booking date<input type="date" value={bookingDay} onChange={e => setBookingDay(e.target.value)} required={!!bookingClock} disabled={!bookingZone} /></label>
@@ -319,8 +320,8 @@ function App() {
   else if (page === 'reviews' || page === 'review' || page === 'payment') content = <TeaserReviews key={page + (id || '')} id={page === 'reviews' ? undefined : id} payment={page === 'payment'} />;
   else if (page === 'files') content = <Files files={files} onPreview={setPreview} />;
   else if (page === 'messages') content = <Messages projects={projects} messages={messages} id={id} send={send} />;
-  else if (page === 'request') content = <RequestForm />;
-  else if (page === 'account') content = <><Heading eyebrow="Workspace" title="Account" subtitle="Your client account details." /><section className="panel request-form"><h2>{user.name}</h2><p>{user.email}</p><div className="actions"><button className="button secondary" disabled={logoutBusy} onClick={() => void logout()}>{logoutBusy ? 'Signing out…' : 'Sign out'}</button></div></section></>;
+  else if (page === 'request') content = <RequestForm user={user} />;
+  else if (page === 'account') content = <><Heading eyebrow="Workspace" title="Account" subtitle="Your client account details." /><section className="panel request-form"><h2>{user.name}</h2><p>{user.email}</p><div className="actions"><LinkButton to="request" icon="plus">Start a Project</LinkButton><button className="button secondary" disabled={logoutBusy} onClick={() => void logout()}>{logoutBusy ? 'Signing out…' : 'Sign out'}</button></div></section></>;
   else if (page === 'notifications') content = <><Heading eyebrow="Workspace" title="Notifications" subtitle="Recent messages from your project team." action={<button className="button secondary" onClick={() => setRead(true)} disabled={read}>Mark as read</button>} /><section className="panel">{messages.filter(m => m.author === 'Webshoot Inc.').map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId}><span className={'activity-dot ' + (read ? 'read' : '')} /><span><strong>{projects.find(p => p.id === m.projectId)?.name}</strong><small>{m.text}</small><time>{m.time}</time></span></a>)}{!messages.length && <p>No notifications yet.</p>}</section></>;
   else content = <Empty title="Page not found" text="Choose a section from the navigation." />;
   return <div className="app-shell">
