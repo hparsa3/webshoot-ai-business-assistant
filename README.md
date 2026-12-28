@@ -50,6 +50,69 @@ The inquiry list and AI draft route require the `X-Admin-Key` header. Set a long
 
 The server runs at `http://127.0.0.1:8000` by default.
 
+## Client portal
+
+Open `http://127.0.0.1:8000/portal/` while the FastAPI server is running. The existing inquiry page remains at `/`.
+
+The responsive React and TypeScript portal includes sign-in, an overview, project status filters, project details and milestones, messages, private file uploads and downloads, and a service-specific request form. The request form saves inquiries through `POST /inquiries`. Client projects, updates, messages and file contents are stored in PostgreSQL and scoped to the signed-in client. File review is not connected yet. Notification read state is temporary.
+
+### Client access and staff setup
+
+The team console is available at `/portal/#/team`. Open **Team** in the client portal or **Team access** on the sign-in screen, then enter the server's `ADMIN_API_KEY`. The key is kept in page memory until sign-out or navigation away. Use HTTPS outside localhost. The console supports client and project creation, project settings, client-facing updates, messages and file sharing. The protected API and Swagger routes remain available.
+
+On startup, SQLAlchemy creates the new portal tables alongside the existing inquiries table. Back up the database before deploying changes. Use HTTPS in production and set a strong, private `ADMIN_API_KEY` on the server.
+
+1. Open `/docs` and use **Authorize** with the admin key for staff endpoints.
+2. Call `POST /portal-admin/users` with a client name, email, and a unique password of at least 12 characters. Save the returned user ID securely.
+3. Call `POST /portal-admin/projects` with that `user_id`, `name`, `service`, `status`, `target` (YYYY-MM-DD), and `milestone`.
+4. Use `PATCH /portal-admin/projects/{project_id}` to change status, target and milestone. Use `POST /portal-admin/projects/{project_id}/updates` for client-facing updates and `POST /portal-admin/projects/{project_id}/messages` to reply.
+5. Open `/portal/` and sign in with the client account.
+
+Passwords are hashed with PBKDF2-SHA256. Sessions use random tokens stored as hashes, HttpOnly SameSite=Strict cookies, eight-hour expiry, and Secure cookies on HTTPS or Render. Client mutation endpoints require a custom header. Login throttling is process-local and intended for a single instance. Before wider production use, add shared rate limiting, account recovery and rotation, monitoring, and a managed migration process. Never share screenshots of passwords or admin keys.
+
+### Tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Portal tests use an isolated in-memory SQLite database and do not modify the configured PostgreSQL database.
+
+The HTTP smoke test also starts a local server with a disposable SQLite database. The GitHub Actions workflow runs it with an isolated PostgreSQL service. See [deployment checklist](docs/deployment-checklist.md) before publishing to Render.
+
+### Develop and build
+
+Install Node.js 18 or newer, then run from the repository root in PowerShell.
+
+```powershell
+Set-Location frontend
+npm ci
+npm run build
+Set-Location ..
+```
+
+The build writes the production files to `app/portal_dist`. These files are committed so the existing Render Python deployment can serve the portal without a Node build step. Rebuild and commit them whenever the frontend changes.
+
+For live frontend development, run the FastAPI server on port 8000 in one terminal and run the following in another.
+
+```powershell
+Set-Location frontend
+npm run dev
+```
+
+Open `http://127.0.0.1:5173/portal/`. The development server proxies inquiry requests to FastAPI. To inspect the built frontend with the same proxy, use `npm run preview` and open the URL printed in the terminal.
+
+### Automatic updates
+
+The client portal connects to `GET /portal-api/events` using the signed-in session. The server checks the client's project changes every five seconds and signals the browser to refresh its workspace. Reconnection triggers a refresh, and the client falls back to a 20-second refresh when the event connection is unavailable. The team console refreshes its workspace every 15 seconds and file lists every 20 seconds. Unsaved form fields are preserved during background refresh. These intervals provide near-real-time updates and require an active browser session.
+
+### Private project files
+
+Open a project and select **Upload file** to attach a PDF, PNG, JPEG or ZIP up to 10 MB. Select **Preview** on a file row to see its details and download it. The server checks the extension, file signature, size and project ownership. Staff can upload through `POST /portal-admin/projects/{project_id}/files?name=filename.pdf` using the admin key and a raw `application/octet-stream` body. Staff can list files with `GET /portal-admin/projects/{project_id}/files` and download with `GET /portal-admin/files/{file_id}/download`.
+
+File contents are stored in the database. Signature checks do not detect malware. Add malware scanning and object storage with appropriate backup and retention controls before handling larger volumes or untrusted files in production. Project messages are stored in the portal and do not send email notifications.
+
 ## Try the inquiry endpoint
 
 In Swagger UI at `http://127.0.0.1:8000/docs`, open `POST /inquiries`, click **Try it out**, and use the example request:

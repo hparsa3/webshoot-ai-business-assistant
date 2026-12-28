@@ -1,0 +1,192 @@
+import React, { useEffect, useState } from 'react';
+import { Icon } from './icons';
+import { services, statuses, formatDate } from './data';
+import type { Message, PortalFile } from './data';
+import { teamDownload, teamRequest } from './team-api';
+import type { StaffProject, TeamWorkspace } from './team-api';
+
+type Action = (operation: () => Promise<unknown>, message: string) => Promise<boolean>;
+const value = (data: FormData, key: string) => String(data.get(key) ?? '').trim();
+
+function TeamBrand() {
+  return <div className="sidebar-brand"><span className="brand-mark"><img src="/static/images/webshoot-inc-logo.png" alt="" /></span><span><strong>Webshoot Inc.</strong><small>Team workspace</small></span></div>;
+}
+
+function TeamLogin({ signIn }: { signIn: (key: string) => Promise<void> }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const key = value(new FormData(e.currentTarget), 'key');
+    setBusy(true); setError('');
+    try { await signIn(key); } catch (err) { setError(err instanceof Error ? err.message : 'Access denied.'); }
+    finally { setBusy(false); }
+  }
+  return <main className="login-page"><form className="panel login-panel" onSubmit={submit}>
+    <TeamBrand /><h1>Team access</h1><p className="subtitle">Enter the admin key to manage clients and projects.</p>
+    <label className="field">Admin key<input name="key" type="password" autoComplete="off" required /></label>
+    {error && <p role="alert" className="error">{error}</p>}
+    <button className="button primary" disabled={busy}>{busy ? 'Checking…' : 'Open workspace'}</button>
+    <p className="muted"><a href="#/overview" className="text-link">Client portal</a></p>
+  </form></main>;
+}
+
+function CreateClient({ keyValue, run }: { keyValue: string; run: Action }) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const form = e.currentTarget; const data = new FormData(form);
+    const ok = await run(() => teamRequest(keyValue, '/users', 'POST', {
+      name: value(data, 'name'), email: value(data, 'email'), password: String(data.get('password')),
+    }), 'Client account created.');
+    if (ok) form.reset();
+  }
+  return <form className="panel request-form team-form" onSubmit={submit}>
+    <h2>Create client</h2>
+    <label className="field">Name<input name="name" maxLength={100} required /></label>
+    <label className="field">Email<input name="email" type="email" maxLength={254} required /></label>
+    <label className="field">Initial password<input name="password" type="password" minLength={12} maxLength={256} autoComplete="new-password" required /></label>
+    <button className="button primary">Create client</button>
+  </form>;
+}
+
+function CreateProject({ keyValue, workspace, run }: { keyValue: string; workspace: TeamWorkspace; run: Action }) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const form = e.currentTarget; const data = new FormData(form);
+    const ok = await run(() => teamRequest(keyValue, '/projects', 'POST', {
+      user_id: value(data, 'client'), name: value(data, 'name'), service: value(data, 'service'),
+      status: value(data, 'status'), target: value(data, 'target'), milestone: value(data, 'milestone'),
+    }), 'Project created.');
+    if (ok) form.reset();
+  }
+  return <form className="panel request-form team-form" onSubmit={submit}>
+    <h2>Create project</h2>
+    <label className="field">Client<select name="client" required defaultValue=""><option value="" disabled>Select client</option>{workspace.users.map(u => <option key={u.id} value={u.id}>{u.name} · {u.email}</option>)}</select></label>
+    <label className="field">Project name<input name="name" maxLength={150} required /></label>
+    <label className="field">Service<select name="service">{services.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
+    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.map(s => <option key={s}>{s}</option>)}</select></label>
+    <label className="field">Target date<input name="target" type="date" required /></label>
+    <label className="field">Next milestone<input name="milestone" maxLength={200} required /></label>
+    <button className="button primary" disabled={!workspace.users.length}>Create project</button>
+  </form>;
+}
+
+function ProjectManager({ project, keyValue, run, messages }: { project: StaffProject; keyValue: string; run: Action; messages: Message[] }) {
+  const [files, setFiles] = useState<PortalFile[]>([]);
+  const [fileError, setFileError] = useState('');
+  async function loadFiles() {
+    try { setFiles(await teamRequest<PortalFile[]>(keyValue, '/projects/' + project.id + '/files')); setFileError(''); }
+    catch (err) { setFileError(err instanceof Error ? err.message : 'Unable to load files.'); }
+  }
+  useEffect(() => {
+    void loadFiles();
+    const timer = window.setInterval(() => void loadFiles(), 20000);
+    return () => window.clearInterval(timer);
+  }, [project.id, keyValue]);
+  async function edit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const data = new FormData(e.currentTarget);
+    await run(() => teamRequest(keyValue, '/projects/' + project.id, 'PATCH', {
+      status: value(data, 'status'), target: value(data, 'target'), milestone: value(data, 'milestone'),
+    }), 'Project updated.');
+  }
+  async function update(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const form = e.currentTarget; const data = new FormData(form);
+    const ok = await run(() => teamRequest(keyValue, '/projects/' + project.id + '/updates', 'POST', {
+      title: value(data, 'title'), detail: value(data, 'detail'),
+    }), 'Client update published.');
+    if (ok) form.reset();
+  }
+  async function message(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const form = e.currentTarget; const data = new FormData(form);
+    const ok = await run(() => teamRequest(keyValue, '/projects/' + project.id + '/messages', 'POST', { text: value(data, 'text') }), 'Message saved.');
+    if (ok) form.reset();
+  }
+  async function upload(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const form = e.currentTarget; const file = new FormData(form).get('file');
+    if (!(file instanceof File) || !file.size) return;
+    if (file.size > 10 * 1024 * 1024) { setFileError('File must be 10 MB or smaller.'); return; }
+    const ok = await run(() => teamRequest(keyValue, '/projects/' + project.id + '/files?name=' + encodeURIComponent(file.name), 'POST', file), 'File shared with client.');
+    if (ok) { form.reset(); await loadFiles(); }
+  }
+  return <div className="team-manager">
+    <form className="panel team-form" onSubmit={edit}><h2>Project settings</h2>
+      <label className="field">Status<select name="status" defaultValue={project.status}>{statuses.map(s => <option key={s}>{s}</option>)}</select></label>
+      <label className="field">Target date<input name="target" type="date" defaultValue={project.target} required /></label>
+      <label className="field">Next milestone<input name="milestone" defaultValue={project.milestone} maxLength={200} required /></label>
+      <button className="button primary">Save settings</button>
+    </form>
+    <form className="panel team-form" onSubmit={update}><h2>Publish update</h2>
+      <label className="field">Title<input name="title" maxLength={150} required /></label>
+      <label className="field">Client-facing details<textarea name="detail" maxLength={4000} required /></label>
+      <button className="button primary">Publish update</button>
+    </form>
+    <form className="panel team-form" onSubmit={message}><h2>Message client</h2>
+      <div className="team-conversation">{messages.filter(m => m.projectId === project.id).map(m => <div className="activity" key={m.id}><span><strong>{m.author}</strong><small>{m.text}</small><time>{m.time}</time></span></div>)}</div>
+      <label className="field">Message<textarea name="text" maxLength={2000} required /></label>
+      <button className="button primary">Save message</button>
+    </form>
+    <section className="panel team-form"><h2>Project files</h2>
+      <form onSubmit={upload}><label className="field">PDF, PNG, JPEG or ZIP up to 10 MB<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.zip" required /></label><button className="button primary">Share file</button></form>
+      {fileError && <p className="error" role="alert">{fileError}</p>}
+      {files.map(f => <div className="file-row" key={f.id}><span className="file-info"><strong>{f.name}</strong><small>{f.size}</small></span><button className="button secondary compact" onClick={() => void teamDownload(keyValue, f).catch(err => setFileError(err.message))}>Download</button></div>)}
+    </section>
+  </div>;
+}
+
+export function TeamConsole() {
+  const [keyValue, setKeyValue] = useState('');
+  const [workspace, setWorkspace] = useState<TeamWorkspace | null>(null);
+  const [section, setSection] = useState<'projects' | 'client' | 'create'>('projects');
+  const [selected, setSelected] = useState('');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [connected, setConnected] = useState(true);
+  useEffect(() => {
+    if (!keyValue || busy) return;
+    let active = true, fetching = false;
+    const timer = window.setInterval(async () => {
+      if (fetching) return;
+      fetching = true;
+      try {
+        const data = await teamRequest<TeamWorkspace>(keyValue, '/workspace');
+        if (active) { setWorkspace(data); setConnected(true); }
+      } catch { if (active) setConnected(false); }
+      finally { fetching = false; }
+    }, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [keyValue, busy]);
+  async function signIn(key: string) {
+    const data = await teamRequest<TeamWorkspace>(key, '/workspace');
+    setKeyValue(key); setWorkspace(data);
+  }
+  const run: Action = async (operation, message) => {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await operation();
+      setNotice(message);
+      try { setWorkspace(await teamRequest<TeamWorkspace>(keyValue, '/workspace')); }
+      catch { setError('Saved, but the workspace could not refresh. Sign out and reopen it to refresh.'); }
+      return true;
+    } catch (err) { setError(err instanceof Error ? err.message : 'Operation failed.'); return false; }
+    finally { setBusy(false); }
+  };
+  if (!workspace) return <TeamLogin signIn={signIn} />;
+  const project = workspace.projects.find(p => p.id === selected);
+  return <div className="team-shell">
+    <header className="team-header"><TeamBrand /><div className="actions"><a href="#/overview" className="button secondary">Client portal</a><button className="button secondary" onClick={() => { setKeyValue(''); setWorkspace(null); setSelected(''); setSection('projects'); setNotice(''); setError(''); }}>Sign out</button></div></header>
+    <main className="content">
+      <div className="page-heading"><div><p className="eyebrow">Webshoot Inc.</p><h1>Team workspace</h1><p className="subtitle">Manage client accounts and projects.</p></div><span className={'live-status ' + (connected ? 'live' : 'reconnecting')} role="status">{connected ? 'Auto-refresh on' : 'Refresh interrupted'}</span></div>
+      <div className="filters">{(['projects', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setNotice(''); setError(''); }}>{['Projects', 'Create client', 'Create project'][i]}</button>)}</div>
+      {busy && <p role="status">Saving…</p>}{notice && <p className="success-text" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
+      {section === 'client' && <CreateClient keyValue={keyValue} run={run} />}
+      {section === 'create' && <CreateProject keyValue={keyValue} workspace={workspace} run={run} />}
+      {section === 'projects' && <>
+        <section className="panel team-project-list"><h2>Projects</h2>
+          {!workspace.projects.length && <p className="muted">No projects yet. Create a project to begin.</p>}
+          {workspace.projects.map(p => <button key={p.id} className={'team-project-row ' + (selected === p.id ? 'chosen' : '')} onClick={() => setSelected(p.id)}>
+            <span><strong>{p.name}</strong><small>{workspace.users.find(u => u.id === p.userId)?.name} · {p.status}</small></span><span>{formatDate(p.target)} <Icon name="arrow" size={16} /></span>
+          </button>)}
+        </section>
+        {project && <ProjectManager key={project.id} project={project} keyValue={keyValue} run={run} messages={workspace.messages} />}
+      </>}
+    </main>
+  </div>;
+}

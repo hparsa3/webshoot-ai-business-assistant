@@ -1,0 +1,305 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Icon } from './icons';
+import { formatDate, serviceLabel, services, statuses } from './data';
+import type { FileStatus, Message, PortalFile, Project, Service, Status } from './data';
+import { submitInquiry, portalRequest, PortalError, uploadProjectFile } from './api';
+import type { PortalUser, Workspace } from './api';
+import { TeamConsole } from './TeamConsole';
+import './style.css';
+
+type Page = 'overview' | 'projects' | 'files' | 'messages' | 'account' | 'notifications' | 'request';
+const navigation: { page: Page; label: string; icon: string }[] = [
+  { page: 'overview', label: 'Overview', icon: 'grid' },
+  { page: 'projects', label: 'My projects', icon: 'folder' },
+  { page: 'files', label: 'Files', icon: 'file' },
+  { page: 'messages', label: 'Messages', icon: 'message' },
+  { page: 'account', label: 'Account', icon: 'user' },
+];
+function go(path: string) { window.location.hash = '/' + path; }
+function BrandMark() {
+  return <span className="brand-mark"><img src="/static/images/webshoot-inc-logo.png" alt="" /></span>;
+}
+function currentPath() { return window.location.hash.replace(/^#\/?/, '') || 'overview'; }
+function Badge({ status }: { status: Status | FileStatus }) {
+  const tone = status === 'In progress' || status === 'Ready' || status === 'Completed' ? 'green' : status === 'Awaiting feedback' || status === 'In review' ? 'amber' : 'blue';
+  return <span className={'badge ' + tone}><span className="dot" />{status}</span>;
+}
+function StatusKey({ files = false }: { files?: boolean }) {
+  return <div className="status-key"><span className="key-title">Status key</span>{(files ? ['Ready', 'In review', 'Processing'] : statuses).map(s => <Badge key={s} status={s as Status | FileStatus} />)}</div>;
+}
+function LinkButton({ to, children, icon = 'arrow', secondary = false }: { to: string; children: React.ReactNode; icon?: string; secondary?: boolean }) {
+  return <a className={secondary ? 'button secondary' : 'button primary'} href={'#/' + to}>{children}<Icon name={icon} size={17} /></a>;
+}
+function Heading({ eyebrow, title, subtitle, action }: { eyebrow: string; title: string; subtitle: string; action?: React.ReactNode }) {
+  return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p className="subtitle">{subtitle}</p></div>{action}</div>;
+}
+function ProjectCard({ project }: { project: Project }) {
+  return <a className="project-card" href={'#/project/' + project.id}>
+    <div className="card-top"><span className="square-icon"><Icon name={project.service === 'website_design' ? 'web' : project.service === 'music_video' ? 'video' : 'camera'} /></span><Badge status={project.status} /></div>
+    <div><p className="small-label">{serviceLabel(project.service)}</p><h3>{project.name}</h3></div>
+    <div className="card-bottom"><span><Icon name="clock" size={15} /> {formatDate(project.target)}</span><Icon name="arrow" size={18} /></div>
+  </a>;
+}
+function Overview({ projects, files, messages, user }: { projects: Project[]; files: PortalFile[]; messages: Message[]; user: PortalUser }) {
+  return <>
+    <Heading eyebrow="Client workspace" title={'Welcome, ' + user.name.split(' ')[0]} subtitle="Here’s what’s happening across your projects." action={<LinkButton to="request" icon="plus">New project request</LinkButton>} />
+    <div className="summary-strip">
+      <div><span>Active projects</span><strong>{projects.filter(p => p.status !== 'Completed').length.toString().padStart(2, '0')}</strong></div>
+      <div><span>Awaiting feedback</span><strong>{projects.filter(p => p.status === 'Awaiting feedback').length.toString().padStart(2, '0')}</strong></div>
+      <div><span>Shared files</span><strong>{files.length.toString().padStart(2, '0')}</strong></div>
+    </div>
+    <section className="section"><div className="section-heading"><h2>Your projects</h2><a href="#/projects" className="text-link">View all <Icon name="arrow" size={16} /></a></div>
+      {projects.length ? <div className="project-grid">{projects.map(p => <ProjectCard key={p.id} project={p} />)}</div> : <Empty title="No projects yet" text="Send a project request to get started." />}
+      <StatusKey />
+    </section>
+    <div className="dashboard-bottom">
+      <section className="panel"><div className="section-heading"><h2>Recent activity</h2><Icon name="clock" /></div>
+        {!messages.length && <p className="muted">No messages yet.</p>}
+        {messages.slice(-4).reverse().map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId}><span className="activity-dot" /><span><strong>{projects.find(p => p.id === m.projectId)?.name ?? 'Project'}</strong><small>{m.text}</small><time>{m.time}</time></span></a>)}
+      </section>
+      <section className="panel"><div className="section-heading"><h2>Next milestones</h2><Icon name="clock" /></div>
+        {projects.map(p => <a className="milestone" href={'#/project/' + p.id} key={p.id}><span><strong>{p.milestone}</strong><small>{p.name}</small></span><Icon name="arrow" size={16} /></a>)}
+      </section>
+    </div>
+  </>;
+}
+function Empty({ title, text }: { title: string; text: string }) { return <div className="empty"><Icon name="folder" size={28} /><h3>{title}</h3><p>{text}</p></div>; }
+function Projects({ projects }: { projects: Project[] }) {
+  const [filter, setFilter] = useState('All projects');
+  const visible = projects.filter(p => filter === 'All projects' || p.status === filter);
+  return <><Heading eyebrow="Workspace" title="My projects" subtitle="Track progress and see the next step for each project." action={<LinkButton to="request" icon="plus">New project request</LinkButton>} />
+    <div className="filters" aria-label="Filter projects">{['All projects', ...statuses].map(s => <button key={s} className={filter === s ? 'selected' : ''} aria-pressed={filter === s} onClick={() => setFilter(s)}>{s}</button>)}</div>
+    {visible.length ? <div className="project-grid">{visible.map(p => <ProjectCard key={p.id} project={p} />)}</div> : <Empty title="No matching projects" text="Choose another status to see more projects." />}<StatusKey />
+  </>;
+}
+function UploadForm({ projectId, upload }: { projectId: string; upload: (id: string, file: File, progress: (n: number) => void) => Promise<void> }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const busy = progress !== null;
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); if (!file || busy) return;
+    setError(''); setSuccess(false);
+    if (!/\.(pdf|png|jpe?g|zip)$/i.test(file.name) || file.size > 10 * 1024 * 1024 || !file.size) {
+      setError('Choose a PDF, PNG, JPEG or ZIP file up to 10 MB.'); return;
+    }
+    setProgress(0);
+    try {
+      await upload(projectId, file, setProgress);
+      setFile(null); if (input.current) input.current.value = '';
+      setSuccess(true);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Upload failed. Please retry.'); }
+    finally { setProgress(null); }
+  }
+  return <form className="panel upload-form" onSubmit={submit}>
+    <h3>Upload a project file</h3><p className="muted">PDF, PNG, JPEG or ZIP · maximum 10 MB</p>
+    <label className="field">Choose file<input ref={input} type="file" accept=".pdf,.png,.jpg,.jpeg,.zip" disabled={busy}
+      onChange={e => { setFile(e.target.files?.[0] ?? null); setError(''); setSuccess(false); }} /></label>
+    {busy && <div role="status"><progress value={progress} max={100} /> {progress}% uploaded</div>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {success && <p className="success-text" role="status">File saved to this project.</p>}
+    <button className="button primary" disabled={!file || busy}>{busy ? 'Uploading…' : 'Upload file'}</button>
+  </form>;
+}
+function ProjectDetail({ project, files, onPreview, upload }: { project: Project; files: PortalFile[]; onPreview: (f: PortalFile) => void; upload: (id: string, file: File, progress: (n: number) => void) => Promise<void> }) {
+  return <><a href="#/projects" className="back-link"><Icon name="back" size={16} /> My projects</a>
+    <Heading eyebrow={serviceLabel(project.service)} title={project.name} subtitle="Project details and shared updates." action={<LinkButton to={'messages/' + project.id} secondary icon="message">Message team</LinkButton>} />
+    <div className="detail-grid"><section className="panel"><h2>Project overview</h2><dl className="details"><div><dt>Status</dt><dd><Badge status={project.status} /></dd></div><div><dt>Target date</dt><dd>{formatDate(project.target)}</dd></div><div><dt>Next milestone</dt><dd>{project.milestone}</dd></div></dl></section>
+      <section className="panel"><h2>Project updates</h2>{project.updates.map((u, i) => <div className="activity" key={i}><span className="activity-dot" /><span><strong>{u.title}</strong><small>{u.detail}</small><time>{u.date}</time></span></div>)}</section></div>
+    <section className="section"><div className="section-heading"><h2>Shared files</h2><a className="text-link" href="#/files">All files <Icon name="arrow" size={16} /></a></div><FileList files={files.filter(f => f.projectId === project.id)} onPreview={onPreview} /></section>
+    <UploadForm key={project.id} projectId={project.id} upload={upload} />
+  </>;
+}
+function FileList({ files, onPreview }: { files: PortalFile[]; onPreview: (f: PortalFile) => void }) {
+  if (!files.length) return <Empty title="No files yet" text="Shared files will appear here when the team adds them." />;
+  return <div className="file-list">{files.map(f => <div className="file-row" key={f.id}><span className="square-icon"><Icon name="file" /></span><div className="file-info"><strong>{f.name}</strong><small>{f.size} · {f.description}</small></div><Badge status={f.status} /><button className="button secondary compact" disabled={f.status === 'Processing'} onClick={() => onPreview(f)}>{f.status === 'Processing' ? 'Pending' : 'Preview'}</button></div>)}</div>;
+}
+function Files({ files, onPreview }: { files: PortalFile[]; onPreview: (f: PortalFile) => void }) {
+  const [filter, setFilter] = useState('All files');
+  return <><Heading eyebrow="Workspace" title="Files" subtitle="Preview shared project deliverables." />
+    <div className="filters">{['All files', 'Ready', 'In review', 'Processing'].map(s => <button key={s} aria-pressed={s === filter} className={s === filter ? 'selected' : ''} onClick={() => setFilter(s)}>{s}</button>)}</div>
+    <FileList files={files.filter(f => filter === 'All files' || f.status === filter)} onPreview={onPreview} /><StatusKey files />
+  </>;
+}
+function FilePreview({ file, close }: { file: PortalFile; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const el = dialog.current; el?.showModal(); return () => el?.close(); }, []);
+  return <dialog ref={dialog} className="preview-dialog" onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
+    <div className="dialog-header"><div><p className="eyebrow">File preview</p><h2>{file.name}</h2></div><button className="icon-button" aria-label="Close preview" onClick={close}><Icon name="close" /></button></div>
+    <div className="preview-surface"><Icon name="file" size={44} /><strong>{file.name}</strong><span>{file.size} · {file.description}</span></div>
+    <div className="actions"><a className="button primary" href={'/portal-api/files/' + encodeURIComponent(file.id) + '/download'}><Icon name="download" size={16} /> Download file</a></div>
+  </dialog>;
+}
+function Messages({ projects, messages, id, send }: { projects: Project[]; messages: Message[]; id?: string; send: (id: string, text: string) => Promise<boolean> }) {
+  const [draft, setDraft] = useState('');
+  const project = projects.find(p => p.id === id);
+  useEffect(() => setDraft(''), [id]);
+  if (!project) return <><Heading eyebrow="Workspace" title="Messages" subtitle="Conversations with your project team." /><div className="file-list">{projects.map(p => {
+    const last = messages.filter(m => m.projectId === p.id).slice(-1)[0];
+    return <a className="file-row" key={p.id} href={'#/messages/' + p.id}><span className="square-icon"><Icon name="message" /></span><span className="file-info"><strong>{p.name}</strong><small>{last?.text ?? 'Start a conversation'}</small></span><Icon name="arrow" /></a>;
+  })}</div></>;
+  return <><a className="back-link" href="#/messages"><Icon name="back" size={16} /> All conversations</a><Heading eyebrow="Messages" title={project.name} subtitle="Project conversation" />
+    <section className="panel conversation">{messages.filter(m => m.projectId === project.id).map(m => <div key={m.id} className={'bubble ' + (m.author === 'You' ? 'mine' : '')}><strong>{m.author}</strong><p>{m.text}</p><small>{m.time}</small></div>)}
+      <form onSubmit={async e => { e.preventDefault(); if (draft.trim()) { const ok = await send(project.id, draft.trim()); if (ok) setDraft(''); } }}><label className="field">Your message<textarea value={draft} maxLength={2000} onChange={e => setDraft(e.target.value)} required placeholder="Write a message…" /></label><button className="button primary" disabled={!draft.trim()}>Send message <Icon name="arrow" size={16} /></button></form>
+    </section></>;
+}
+function RequestForm() {
+  const [service, setService] = useState<Service | ''>('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [receipt, setReceipt] = useState('');
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); if (!service || busy) return;
+    const data = new FormData(e.currentTarget); setBusy(true); setError('');
+    try {
+      const result = await submitInquiry({ client_name: String(data.get('name')).trim(), email: String(data.get('email')).trim(), service_type: service, event_date: String(data.get('date') || '') || null, message: String(data.get('message')).trim() });
+      setReceipt(result.id);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save your request.'); }
+    finally { setBusy(false); }
+  }
+  return <><Heading eyebrow="Creative services" title="New project request" subtitle="Choose a service and tell us what you have in mind." />
+    {receipt ? <div className="panel success-panel"><span className="square-icon"><Icon name="check" /></span><h2>Request received</h2><p>Your request was saved for the Webshoot Inc. team to review.</p><small>Reference {receipt}</small><div className="actions"><LinkButton to="overview">Back to overview</LinkButton><button className="button secondary" onClick={() => { setReceipt(''); setService(''); }}>New request</button></div></div> :
+      <form className="panel request-form" onSubmit={submit}>
+        <fieldset><legend>1. Choose a service</legend><div className="service-grid">{services.map(s => <label key={s.id} className={'service-option ' + (service === s.id ? 'active' : '')}><input type="radio" name="service" value={s.id} checked={service === s.id} onChange={() => setService(s.id)} required /><span><strong>{s.label}</strong><small>{s.description}</small></span></label>)}</div></fieldset>
+        <fieldset><legend>2. Project details</legend><div className="form-grid"><label className="field">Your name<input name="name" minLength={2} maxLength={100} autoComplete="name" required /></label><label className="field">Email address<input name="email" type="email" maxLength={254} autoComplete="email" required /></label></div>
+          <label className="field">Target date (optional)<input name="date" type="date" /></label>
+          <label className="field">Project brief<textarea name="message" minLength={10} maxLength={2000} required placeholder={services.find(s => s.id === service)?.prompt ?? 'Share the details you have so far…'} /></label>
+        </fieldset>
+        {error && <p role="alert" className="error">{error}</p>}
+        <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Send request'} <Icon name="arrow" size={16} /></button><a className="button secondary" href="#/overview">Cancel</a></div>
+      </form>}
+  </>;
+}
+function LoginScreen({ onLogin }: { onLogin: () => Promise<void> }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    setBusy(true); setError('');
+    try {
+      await portalRequest('/login', 'POST', { email: data.get('email'), password: data.get('password') });
+      await onLogin();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Sign-in failed.'); }
+    finally { setBusy(false); }
+  }
+  return <main className="login-page"><form className="panel login-panel" onSubmit={submit}>
+    <div className="sidebar-brand"><BrandMark /><span><strong>Webshoot Inc.</strong><small>Client portal</small></span></div>
+    <h1>Sign in</h1><p className="subtitle">Access your private project workspace.</p>
+    <label className="field">Email address<input type="email" name="email" autoComplete="username" required /></label>
+    <label className="field">Password<input type="password" name="password" autoComplete="current-password" required /></label>
+    {error && <p role="alert" className="error">{error}</p>}
+    <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+    <p className="muted">Contact your project team if you need an account.</p>
+    <p className="muted"><a href="#/team" className="text-link">Team access</a></p>
+  </form></main>;
+}
+function App() {
+  const [path, setPath] = useState(currentPath);
+  const [menu, setMenu] = useState(false);
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [read, setRead] = useState(false);
+  const [preview, setPreview] = useState<PortalFile | null>(null);
+  const [notice, setNotice] = useState('');
+  const [live, setLive] = useState<'connecting' | 'live' | 'reconnecting'>('connecting');
+  const userId = workspace?.user.id;
+  async function refresh() {
+    setLoading(true); setError('');
+    try { setWorkspace(await portalRequest<Workspace>('/workspace')); }
+    catch (err) {
+      setWorkspace(null);
+      if (!(err instanceof PortalError && err.status === 401)) setError(err instanceof Error ? err.message : 'Unable to load workspace.');
+    } finally { setLoading(false); }
+  }
+  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    if (!userId) return;
+    let active = true, fetching = false, pending = false, connected = false;
+    async function sync() {
+      if (!active) return;
+      if (fetching) { pending = true; return; }
+      fetching = true;
+      do {
+        pending = false;
+        try {
+          const data = await portalRequest<Workspace>('/workspace');
+          if (active) setWorkspace(data);
+        } catch (err) {
+          if (active && err instanceof PortalError && err.status === 401) setWorkspace(null);
+        }
+      } while (active && pending);
+      fetching = false;
+    }
+    setLive('connecting');
+    const events = new EventSource('/portal-api/events');
+    events.addEventListener('ready', () => { connected = true; if (active) setLive('live'); void sync(); });
+    events.addEventListener('change', () => { void sync(); });
+    events.addEventListener('expired', () => { events.close(); if (active) setWorkspace(null); });
+    events.onerror = () => { connected = false; if (active) setLive('reconnecting'); };
+    // Keep data fresh while the event connection is unavailable.
+    const fallback = window.setInterval(() => { if (!connected) void sync(); }, 20000);
+    return () => { active = false; events.close(); window.clearInterval(fallback); };
+  }, [userId]);
+  useEffect(() => { const change = () => { setPath(currentPath()); setMenu(false); setPreview(null); setNotice(''); window.scrollTo(0, 0); }; window.addEventListener('hashchange', change); return () => window.removeEventListener('hashchange', change); }, []);
+  async function logout() {
+    try { await portalRequest('/logout', 'POST'); setWorkspace(null); setError(''); setMenu(false); window.location.hash = '/overview'; }
+    catch (err) { setNotice(err instanceof Error ? err.message : 'Sign-out failed.'); }
+  }
+  async function send(projectId: string, text: string): Promise<boolean> {
+    try {
+      const message = await portalRequest<Message>('/projects/' + projectId + '/messages', 'POST', { text });
+      setWorkspace(old => old ? { ...old, messages: [...old.messages, message] } : old);
+      setNotice('Message saved.');
+      return true;
+    } catch (err) {
+      if (err instanceof PortalError && err.status === 401) { setWorkspace(null); }
+      setNotice(err instanceof Error ? err.message : 'Message could not be saved.');
+      return false;
+    }
+  }
+  async function upload(projectId: string, file: File, progress: (n: number) => void) {
+    try {
+      const saved = await uploadProjectFile(projectId, file, progress);
+      setWorkspace(old => old ? { ...old, files: [saved, ...old.files] } : old);
+    } catch (err) {
+      if (err instanceof PortalError && err.status === 401) setWorkspace(null);
+      throw err;
+    }
+  }
+  if (path.split('/')[0] === 'team') return <TeamConsole />;
+  if (loading) return <main className="login-page"><p role="status">Loading workspace…</p></main>;
+  if (!workspace && error) return <main className="login-page"><div className="panel"><p role="alert" className="error">{error}</p><button className="button primary" onClick={refresh}>Retry</button></div></main>;
+  if (!workspace) return <LoginScreen onLogin={refresh} />;
+  const { user, projects, messages, files } = workspace;
+  const [page, id] = path.split('/');
+  const project = projects.find(p => p.id === id);
+  const initials = user.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
+  let content: React.ReactNode;
+  if (page === 'overview') content = <Overview projects={projects} files={files} messages={messages} user={user} />;
+  else if (page === 'projects') content = <Projects projects={projects} />;
+  else if (page === 'project' && project) content = <ProjectDetail project={project} files={files} onPreview={setPreview} upload={upload} />;
+  else if (page === 'files') content = <Files files={files} onPreview={setPreview} />;
+  else if (page === 'messages') content = <Messages projects={projects} messages={messages} id={id} send={send} />;
+  else if (page === 'request') content = <RequestForm />;
+  else if (page === 'account') content = <><Heading eyebrow="Workspace" title="Account" subtitle="Your client account details." /><section className="panel request-form"><h2>{user.name}</h2><p>{user.email}</p><div className="actions"><button className="button secondary" onClick={logout}>Sign out</button></div></section></>;
+  else if (page === 'notifications') content = <><Heading eyebrow="Workspace" title="Notifications" subtitle="Recent messages from your project team." action={<button className="button secondary" onClick={() => setRead(true)} disabled={read}>Mark as read</button>} /><section className="panel">{messages.filter(m => m.author === 'Webshoot Inc.').map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId}><span className={'activity-dot ' + (read ? 'read' : '')} /><span><strong>{projects.find(p => p.id === m.projectId)?.name}</strong><small>{m.text}</small><time>{m.time}</time></span></a>)}{!messages.length && <p>No notifications yet.</p>}</section></>;
+  else content = <Empty title="Page not found" text="Choose a section from the navigation." />;
+  return <div className="app-shell">
+    <aside className={'sidebar ' + (menu ? 'open' : '')}>
+      <a className="sidebar-brand" href="#/overview" onClick={() => setMenu(false)}><BrandMark /><span><strong>Webshoot Inc.</strong><small>Client portal</small></span></a>
+      <nav aria-label="Main navigation">{navigation.map(n => <a key={n.page} href={'#/' + n.page} className={(page === n.page || (page === 'project' && n.page === 'projects')) ? 'active' : ''} onClick={() => setMenu(false)}><Icon name={n.icon} />{n.label}</a>)}</nav>
+      <div className="sidebar-foot"><span className="avatar">{initials}</span><span><strong>{user.name}</strong><small>Client</small></span></div>
+    </aside>
+    {menu && <button className="scrim" aria-label="Close navigation" onClick={() => setMenu(false)} />}
+    <div className="workspace"><header className="topbar"><button className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="menu" /></button><span className="top-title">Client workspace</span><div className="top-actions"><span className={'live-status ' + live} role="status">{live === 'live' ? 'Live' : live === 'connecting' ? 'Connecting' : 'Reconnecting'}</span><a className="text-link" href="#/team">Team</a><button className="button secondary compact" onClick={refresh}>Refresh</button><a className="icon-button" href="#/notifications" aria-label="Notifications"><Icon name="bell" /></a><a className="avatar" href="#/account" aria-label="Account">{initials}</a></div></header>
+      <main className="content" id="main-content">{notice && <p role="status">{notice}</p>}{content}</main>
+    </div>
+    {preview && <FilePreview file={preview} close={() => setPreview(null)} />}
+  </div>;
+}
+createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);

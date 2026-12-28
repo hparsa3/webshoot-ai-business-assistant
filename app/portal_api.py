@@ -1,0 +1,376 @@
+import secrets
+import os
+from pathlib import PurePosixPath
+from urllib.parse import quote
+import time
+from collections import OrderedDict
+from datetime import date, datetime, timedelta, timezone
+from threading import Lock
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from .database import get_db, SessionLocal
+from .portal_events import event_stream, snapshot
+from .portal_models import PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser
+from .portal_security import hash_password, token_hash, verify_password
+
+router = APIRouter(prefix="/portal-api", tags=["client portal"])
+staff = APIRouter(prefix="/portal-admin", tags=["portal staff"])
+COOKIE = "webshoot_portal_session"
+SESSION_SECONDS = 8 * 60 * 60
+MAX_FILE_BYTES = 10 * 1024 * 1024
+FILE_TYPES = {
+    ".pdf": ("application/pdf", (b"%PDF-",)),
+    ".png": ("image/png", (b"\x89PNG\r\n\x1a\n",)),
+    ".jpg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".jpeg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".zip": ("application/zip", (b"PK\x03\x04", b"PK\x05\x06")),
+}
+FILE_BODY = {"requestBody": {"required": True, "content": {
+    "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+}}}
+Service = Literal["photography", "videography", "both", "website_design", "music_production", "music_video"]
+Status = Literal["In progress", "Awaiting feedback", "Planning", "Completed"]
+_attempts: OrderedDict[str, tuple[int, float]] = OrderedDict()
+_lock = Lock()
+_dummy_hash = hash_password(secrets.token_urlsafe(32))
+
+
+class EmailInput(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if "@" not in value or any(c.isspace() for c in value):
+            raise ValueError("Enter a valid email address")
+        return value
+
+
+class Login(EmailInput):
+    password: str = Field(min_length=1, max_length=256)
+
+
+class UserCreate(EmailInput):
+    name: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=12, max_length=256)
+
+
+class ProjectCreate(BaseModel):
+    user_id: str
+    name: str = Field(min_length=1, max_length=150)
+    service: Service
+    status: Status = "Planning"
+    target: date
+    milestone: str = Field(min_length=1, max_length=200)
+
+
+class ProjectEdit(BaseModel):
+    status: Status
+    target: date
+    milestone: str = Field(min_length=1, max_length=200)
+
+
+class UpdateCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=150)
+    detail: str = Field(min_length=1, max_length=4000)
+
+
+class MessageCreate(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+def mutation_guard(request: Request) -> None:
+    # A cross-origin HTML form cannot set this header. No CORS access is granted.
+    if request.headers.get("X-Portal-Request") != "1":
+        raise HTTPException(403, "Invalid portal request")
+
+
+def throttle(request: Request) -> None:
+    key = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    with _lock:
+        count, until = _attempts.pop(key, (0, now + 300))
+        if now >= until:
+            count, until = 0, now + 300
+        if count >= 10:
+            _attempts[key] = (count, until)
+            raise HTTPException(429, "Too many sign-in attempts. Try again later.")
+        _attempts[key] = (count + 1, until)
+        if len(_attempts) > 10000:
+            _attempts.popitem(last=False)
+
+
+def current_user(request: Request, db: Session = Depends(get_db)) -> PortalUser:
+    token = request.cookies.get(COOKIE)
+    session = db.get(PortalSession, token_hash(token)) if token else None
+    if not session:
+        raise HTTPException(401, "Sign in to continue.")
+    expires = session.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= datetime.now(timezone.utc):
+        raise HTTPException(401, "Your session has expired.")
+    user = db.get(PortalUser, session.user_id)
+    if not user:
+        raise HTTPException(401, "Sign in to continue.")
+    return user
+
+
+def owned_project(project_id: str, user: PortalUser, db: Session) -> PortalProject:
+    project = db.scalar(select(PortalProject).where(
+        PortalProject.id == project_id, PortalProject.user_id == user.id
+    ))
+    if not project:
+        raise HTTPException(404, "Project not found")
+    return project
+
+
+def project_data(project: PortalProject, db: Session) -> dict:
+    updates = db.scalars(select(PortalUpdate).where(PortalUpdate.project_id == project.id)
+                         .order_by(PortalUpdate.created_at.desc())).all()
+    return {
+        "id": project.id, "name": project.name, "service": project.service,
+        "status": project.status, "target": project.target.isoformat(),
+        "milestone": project.milestone,
+        "updates": [{"title": u.title, "detail": u.detail, "date": u.created_at.isoformat()} for u in updates],
+    }
+
+
+def user_data(user: PortalUser) -> dict:
+    return {"id": user.id, "name": user.name, "email": user.email}
+
+
+def attachment_data(file: PortalAttachment) -> dict:
+    size = f"{file.size_bytes / (1024 * 1024):.1f} MB" if file.size_bytes >= 1024 * 1024 else f"{max(1, (file.size_bytes + 1023) // 1024)} KB"
+    return {"id": file.id, "projectId": file.project_id, "name": file.name, "size": size,
+            "status": "Ready", "description": "Uploaded by " + ("client" if file.source == "client" else "Webshoot Inc.")}
+
+
+async def read_attachment(request: Request, name: str) -> tuple[str, bytes]:
+    if not name or len(name) > 180 or any(c in name for c in ("/", "\\", "\r", "\n", "\x00")) or name in (".", ".."):
+        raise HTTPException(400, "Invalid file name.")
+    kind = FILE_TYPES.get(PurePosixPath(name).suffix.lower())
+    if not kind:
+        raise HTTPException(415, "Use a PDF, PNG, JPEG or ZIP file.")
+    length = request.headers.get("content-length")
+    if length:
+        try:
+            if int(length) > MAX_FILE_BYTES or int(length) < 0:
+                raise HTTPException(413, "Files must be 10 MB or smaller.")
+        except ValueError as exc:
+            raise HTTPException(400, "Invalid content length.") from exc
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > MAX_FILE_BYTES:
+            raise HTTPException(413, "Files must be 10 MB or smaller.")
+        content.extend(chunk)
+    if not content or not any(content.startswith(signature) for signature in kind[1]):
+        raise HTTPException(415, "File content does not match its extension.")
+    return kind[0], bytes(content)
+
+
+def save_attachment(db: Session, project_id: str, name: str, media_type: str, content: bytes, source: str):
+    file = PortalAttachment(project_id=project_id, name=name, media_type=media_type,
+                            size_bytes=len(content), content=content, source=source)
+    db.add(file)
+    db.commit()
+    return attachment_data(file)
+
+
+def download_attachment(file: PortalAttachment) -> Response:
+    return Response(file.content, media_type=file.media_type, headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''" + quote(file.name, safe=""),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    })
+
+
+@router.post("/login", dependencies=[Depends(mutation_guard)])
+def login(data: Login, request: Request, response: Response, db: Session = Depends(get_db)):
+    throttle(request)
+    user = db.scalar(select(PortalUser).where(PortalUser.email == data.email))
+    valid = verify_password(data.password, user.password_hash if user else _dummy_hash)
+    if not user or not valid:
+        raise HTTPException(401, "Invalid email or password.")
+    old_token = request.cookies.get(COOKIE)
+    if old_token:
+        db.execute(delete(PortalSession).where(PortalSession.token_hash == token_hash(old_token)))
+    db.execute(delete(PortalSession).where(PortalSession.expires_at <= datetime.now(timezone.utc)))
+    token = secrets.token_urlsafe(32)
+    db.add(PortalSession(token_hash=token_hash(token), user_id=user.id,
+                         expires_at=datetime.now(timezone.utc) + timedelta(seconds=SESSION_SECONDS)))
+    db.commit()
+    response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, httponly=True,
+                        secure=request.url.scheme == "https" or os.getenv("RENDER") == "true",
+                        samesite="strict", path="/portal-api")
+    return user_data(user)
+
+
+@router.post("/logout", dependencies=[Depends(mutation_guard)])
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    token = request.cookies.get(COOKIE)
+    if token:
+        db.execute(delete(PortalSession).where(PortalSession.token_hash == token_hash(token)))
+        db.commit()
+    response.delete_cookie(COOKIE, path="/portal-api", samesite="strict")
+    return {"status": "signed out"}
+
+
+@router.get("/me")
+def me(user: PortalUser = Depends(current_user)):
+    return user_data(user)
+
+
+@router.get("/events")
+def portal_events(request: Request):
+    token = request.cookies.get(COOKIE)
+    initial = snapshot(SessionLocal, token) if token else None
+    if not initial:
+        raise HTTPException(401, "Sign in to continue.")
+    return StreamingResponse(event_stream(request, SessionLocal, token, initial),
+                             media_type="text/event-stream", headers={
+                                 "Cache-Control": "no-store", "X-Accel-Buffering": "no"
+                             })
+
+
+@router.get("/workspace")
+def workspace(user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    projects = db.scalars(select(PortalProject).where(PortalProject.user_id == user.id)).all()
+    ids = [p.id for p in projects]
+    messages = db.scalars(select(PortalMessage).where(PortalMessage.project_id.in_(ids))
+                          .order_by(PortalMessage.created_at)).all() if ids else []
+    files = db.scalars(select(PortalAttachment).where(PortalAttachment.project_id.in_(ids))
+                       .order_by(PortalAttachment.created_at.desc())).all() if ids else []
+    return {"user": user_data(user), "projects": [project_data(p, db) for p in projects],
+            "files": [attachment_data(f) for f in files],
+            "messages": [{"id": m.id, "projectId": m.project_id, "author": m.author,
+                          "text": m.text, "time": m.created_at.isoformat()} for m in messages]}
+
+
+@router.post("/projects/{project_id}/files", status_code=201, dependencies=[Depends(mutation_guard)],
+             openapi_extra=FILE_BODY)
+async def upload_client_file(project_id: str, request: Request, name: str = Query(..., max_length=180),
+                             user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    owned_project(project_id, user, db)
+    media_type, content = await read_attachment(request, name)
+    return save_attachment(db, project_id, name, media_type, content, "client")
+
+
+@router.get("/files/{file_id}/download")
+def client_download(file_id: str, user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    file = db.get(PortalAttachment, file_id)
+    if not file:
+        raise HTTPException(404, "File not found")
+    owned_project(file.project_id, user, db)
+    return download_attachment(file)
+
+
+@staff.post("/projects/{project_id}/files", status_code=201, openapi_extra=FILE_BODY)
+async def upload_staff_file(project_id: str, request: Request, name: str = Query(..., max_length=180),
+                            db: Session = Depends(get_db)):
+    if not db.get(PortalProject, project_id):
+        raise HTTPException(404, "Project not found")
+    media_type, content = await read_attachment(request, name)
+    return save_attachment(db, project_id, name, media_type, content, "staff")
+
+
+@staff.get("/files/{file_id}/download")
+def staff_download(file_id: str, db: Session = Depends(get_db)):
+    file = db.get(PortalAttachment, file_id)
+    if not file:
+        raise HTTPException(404, "File not found")
+    return download_attachment(file)
+
+
+@staff.get("/projects/{project_id}/files")
+def staff_files(project_id: str, db: Session = Depends(get_db)):
+    if not db.get(PortalProject, project_id):
+        raise HTTPException(404, "Project not found")
+    files = db.scalars(select(PortalAttachment).where(PortalAttachment.project_id == project_id)
+                       .order_by(PortalAttachment.created_at.desc())).all()
+    return [attachment_data(file) for file in files]
+
+
+@router.post("/projects/{project_id}/messages", status_code=201, dependencies=[Depends(mutation_guard)])
+def send_message(project_id: str, data: MessageCreate, user: PortalUser = Depends(current_user),
+                 db: Session = Depends(get_db)):
+    owned_project(project_id, user, db)
+    message = PortalMessage(project_id=project_id, author="You", text=data.text)
+    db.add(message)
+    db.commit()
+    db.refresh(message)
+    return {"id": message.id, "projectId": project_id, "author": message.author,
+            "text": message.text, "time": message.created_at.isoformat()}
+
+
+@staff.post("/users", status_code=201)
+def create_user(data: UserCreate, db: Session = Depends(get_db)):
+    user = PortalUser(email=data.email, name=data.name, password_hash=hash_password(data.password))
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Account already exists") from exc
+    return user_data(user)
+
+
+@staff.get("/workspace")
+def staff_workspace(db: Session = Depends(get_db)):
+    users = db.scalars(select(PortalUser).order_by(PortalUser.name)).all()
+    projects = db.scalars(select(PortalProject).order_by(PortalProject.name)).all()
+    messages = db.scalars(select(PortalMessage).order_by(PortalMessage.created_at)).all()
+    return {
+        "users": [user_data(user) for user in users],
+        "projects": [{**project_data(project, db), "userId": project.user_id} for project in projects],
+        "messages": [{"id": m.id, "projectId": m.project_id, "author": m.author,
+                      "text": m.text, "time": m.created_at.isoformat()} for m in messages],
+    }
+
+
+@staff.post("/projects", status_code=201)
+def create_project(data: ProjectCreate, db: Session = Depends(get_db)):
+    if not db.get(PortalUser, data.user_id):
+        raise HTTPException(404, "Client not found")
+    project = PortalProject(**data.model_dump())
+    db.add(project)
+    db.commit()
+    return project_data(project, db)
+
+
+@staff.patch("/projects/{project_id}")
+def edit_project(project_id: str, data: ProjectEdit, db: Session = Depends(get_db)):
+    project = db.get(PortalProject, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    for key, value in data.model_dump().items():
+        setattr(project, key, value)
+    db.commit()
+    return project_data(project, db)
+
+
+@staff.post("/projects/{project_id}/updates", status_code=201)
+def add_update(project_id: str, data: UpdateCreate, db: Session = Depends(get_db)):
+    project = db.get(PortalProject, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    db.add(PortalUpdate(project_id=project_id, **data.model_dump()))
+    db.commit()
+    return project_data(project, db)
+
+
+@staff.post("/projects/{project_id}/messages", status_code=201)
+def staff_message(project_id: str, data: MessageCreate, db: Session = Depends(get_db)):
+    if not db.get(PortalProject, project_id):
+        raise HTTPException(404, "Project not found")
+    db.add(PortalMessage(project_id=project_id, author="Webshoot Inc.", text=data.text))
+    db.commit()
+    return {"status": "saved"}

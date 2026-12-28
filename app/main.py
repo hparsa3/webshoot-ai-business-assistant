@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from .database import Base, engine, get_db
 from .models import InquiryRecord
+from .portal_api import router as portal_router, staff as portal_staff
 
 
 logger = logging.getLogger(__name__)
@@ -79,7 +82,36 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+app.include_router(portal_router)
+app.include_router(portal_staff, dependencies=[Depends(require_admin_key)])
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    if request.url.path.startswith(("/portal-api/", "/portal-admin/")):
+        # Pydantic's default error details can include the submitted password.
+        return JSONResponse(status_code=422, content={
+            "detail": [{ "loc": list(e["loc"]), "msg": e["msg"], "type": e["type"] }
+                       for e in exc.errors()]
+        })
+    from fastapi.exception_handlers import request_validation_exception_handler
+    return await request_validation_exception_handler(request, exc)
+
+
+@app.middleware("http")
+async def portal_cache_control(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(("/portal-api/", "/portal-admin/")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount(
+    "/portal",
+    StaticFiles(directory=STATIC_DIR.parent / "portal_dist", html=True, check_dir=False),
+    name="client-portal",
+)
 
 
 class InquiryCreate(BaseModel):
