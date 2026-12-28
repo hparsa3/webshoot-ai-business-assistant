@@ -160,7 +160,7 @@ function CreateClient({ keyValue, run }: { keyValue: string; run: Action }) {
     <h2>Create client</h2>
     <label className="field">Name<input name="name" maxLength={100} required /></label>
     <label className="field">Email<input name="email" type="email" maxLength={254} required /></label>
-    <label className="field"><span><input type="checkbox" checked={manual} onChange={e => setManual(e.target.checked)} /> Set password manually</span></label>
+    <label className="check-field"><input type="checkbox" checked={manual} onChange={e => setManual(e.target.checked)} /><span>Set password manually</span></label>
     {manual && <label className="field">Initial password<input name="password" type="password" minLength={12} maxLength={256} autoComplete="new-password" required /></label>}
     <button className="button primary">{manual ? 'Create client' : 'Create invitation'}</button>
     {result && <div role="status"><p>{result.emailSent ? 'Invitation emailed.' : 'Email was not sent. Share this private link securely.'}</p>
