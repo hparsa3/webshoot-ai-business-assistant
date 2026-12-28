@@ -1,0 +1,250 @@
+import hashlib
+import os
+import re
+import secrets
+import smtplib
+import ssl
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from email.message import EmailMessage
+from urllib.parse import quote
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .database import get_db
+from .portal_api import current_user, mutation_guard, utc_timestamp
+from .portal_models import PortalMessage, PortalProject, PortalUpdate, PortalUser
+from .teaser_media import make_preview
+from .teaser_models import TeaserReview
+
+router = APIRouter(prefix="/portal-api", tags=["teaser review"])
+staff = APIRouter(prefix="/portal-admin", tags=["team teasers"])
+MAX_VIDEO = 100 * 1024 * 1024
+TRANSFER_EMAIL = os.getenv("TRANSFER_EMAIL", "webshootco@gmail.com")
+
+
+def digest(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def review_data(r: TeaserReview, db: Session) -> dict:
+    project = db.get(PortalProject, r.project_id)
+    return {"id": r.id, "projectId": r.project_id, "projectName": project.name if project else "",
+            "title": r.title, "status": r.status, "createdAt": utc_timestamp(r.created_at),
+            "approvedAt": utc_timestamp(r.approved_at), "paidAt": utc_timestamp(r.paid_at),
+            "feedback": r.feedback, "amount": str(r.amount) if r.status in ("approved", "paid") else None,
+            "currency": r.currency if r.status in ("approved", "paid") else None,
+            "transferEmail": TRANSFER_EMAIL if r.status in ("approved", "paid") else None}
+
+
+def own_review(db: Session, review_id: str, user: PortalUser, lock: bool = False) -> TeaserReview:
+    q = select(TeaserReview).join(PortalProject, TeaserReview.project_id == PortalProject.id).where(
+        TeaserReview.id == review_id, PortalProject.user_id == user.id)
+    r = db.scalar(q.with_for_update() if lock else q)
+    if not r:
+        raise HTTPException(404, "Teaser not found.")
+    return r
+
+
+def staff_review(db: Session, review_id: str, lock: bool = False) -> TeaserReview:
+    q = select(TeaserReview).where(TeaserReview.id == review_id)
+    r = db.scalar(q.with_for_update() if lock else q)
+    if not r:
+        raise HTTPException(404, "Teaser not found.")
+    return r
+
+
+class Feedback(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class Delivery(BaseModel):
+    token: str = Field(min_length=32, max_length=128)
+
+
+@staff.get("/projects/{project_id}/teasers")
+def list_staff(project_id: str, db: Session = Depends(get_db)):
+    if not db.get(PortalProject, project_id):
+        raise HTTPException(404, "Project not found.")
+    rows = db.scalars(select(TeaserReview).where(TeaserReview.project_id == project_id)
+                      .order_by(TeaserReview.created_at.desc())).all()
+    return [review_data(r, db) for r in rows]
+
+
+@staff.post("/projects/{project_id}/teasers")
+async def upload(project_id: str, request: Request, tasks: BackgroundTasks,
+                 title: str = Query(min_length=1, max_length=150),
+                 amount: Decimal = Query(gt=0, max_digits=12, decimal_places=2),
+                 currency: str = Query(min_length=3, max_length=3),
+                 db: Session = Depends(get_db)):
+    if not db.get(PortalProject, project_id):
+        raise HTTPException(404, "Project not found.")
+    if not re.fullmatch(r"[A-Z]{3}", currency) or not title.strip():
+        raise HTTPException(400, "Enter a title and a three-letter uppercase currency code.")
+    length = request.headers.get("content-length")
+    if length:
+        try:
+            size = int(length)
+        except ValueError:
+            raise HTTPException(400, "Invalid content length.")
+        if size < 0 or size > MAX_VIDEO:
+            raise HTTPException(413, "Video must be 100 MB or smaller.")
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > MAX_VIDEO:
+            raise HTTPException(413, "Video must be 100 MB or smaller.")
+        content.extend(chunk)
+    if len(content) < 12 or content[4:8] != b"ftyp":
+        raise HTTPException(415, "Upload an MP4 video.")
+    r = TeaserReview(project_id=project_id, title=title.strip(), filename="teaser.mp4",
+                     amount=amount, currency=currency, original=bytes(content), original_size=len(content))
+    db.add(r)
+    db.commit()
+    db.refresh(r)
+    tasks.add_task(make_preview, r.id)
+    return review_data(r, db)
+
+
+@staff.post("/teasers/{review_id}/retry")
+def retry(review_id: str, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    r = staff_review(db, review_id, True)
+    if r.status not in ("failed", "processing"):
+        raise HTTPException(409, "Only failed or interrupted previews can be retried.")
+    r.status = "processing"
+    db.commit()
+    tasks.add_task(make_preview, r.id)
+    return review_data(r, db)
+
+
+@router.get("/teasers")
+def list_client(user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(TeaserReview).join(PortalProject, TeaserReview.project_id == PortalProject.id)
+                      .where(PortalProject.user_id == user.id).order_by(TeaserReview.created_at.desc())).all()
+    return [review_data(r, db) for r in rows]
+
+
+@router.post("/teasers/{review_id}/feedback", dependencies=[Depends(mutation_guard)])
+def feedback(review_id: str, body: Feedback, user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    r = own_review(db, review_id, user, True)
+    if r.status != "review" or not body.text.strip():
+        raise HTTPException(409, "This teaser cannot accept changes right now.")
+    r.feedback, r.status = body.text.strip(), "changes_requested"
+    db.add(PortalMessage(project_id=r.project_id, author="You", text="Teaser changes requested — " + r.title + ": " + r.feedback))
+    db.commit()
+    return review_data(r, db)
+
+
+@router.post("/teasers/{review_id}/approve", dependencies=[Depends(mutation_guard)])
+def approve(review_id: str, user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    r = own_review(db, review_id, user, True)
+    if r.status != "review":
+        raise HTTPException(409, "This teaser cannot be approved right now.")
+    r.status, r.approved_at = "approved", datetime.now(timezone.utc)
+    db.add(PortalUpdate(project_id=r.project_id, title="Teaser approved", detail=r.title + " is awaiting payment confirmation."))
+    db.commit()
+    return review_data(r, db)
+
+
+@router.get("/teasers/{review_id}/preview")
+def preview(review_id: str, request: Request, user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    r = own_review(db, review_id, user)
+    if not r.preview_size or r.status in ("processing", "failed"):
+        raise HTTPException(409, "Preview is not ready.")
+    size = r.preview_size
+    start, end, code = 0, size - 1, 200
+    header = request.headers.get("range")
+    headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    if header:
+        match = re.fullmatch(r"bytes=(\d*)-(\d*)", header)
+        if not match or not any(match.groups()):
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+        a, b = match.groups()
+        if a:
+            start, end = int(a), min(int(b), size - 1) if b else size - 1
+        else:
+            start, end = max(0, size - int(b)), size - 1
+        if start > end or start >= size:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+        code = 206
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    data = db.scalar(select(func.substr(TeaserReview.preview, start + 1, end - start + 1))
+                     .where(TeaserReview.id == r.id))
+    return Response(content=data, status_code=code, media_type="video/mp4", headers=headers)
+
+
+def download_response(r: TeaserReview) -> Response:
+    return Response(content=r.original, media_type="video/mp4", headers={
+        "Content-Disposition": 'attachment; filename="teaser.mp4"',
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/teasers/{review_id}/download")
+def download(review_id: str, user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    r = own_review(db, review_id, user)
+    if r.status != "paid":
+        raise HTTPException(403, "Payment has not been confirmed.")
+    return download_response(r)
+
+
+def send_email(to: str, title: str, url: str) -> bool:
+    host, sender = os.getenv("SMTP_HOST"), os.getenv("SMTP_FROM")
+    if not host or not sender:
+        return False
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = sender, to, "Webshoot Inc. — your teaser is ready"
+    msg.set_content(f"Payment for {title} has been confirmed. Download your teaser here:\n{url}\nThis link expires in 7 days.")
+    try:
+        with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=15) as smtp:
+            smtp.starttls(context=ssl.create_default_context())
+            if os.getenv("SMTP_USERNAME"):
+                smtp.login(os.environ["SMTP_USERNAME"], os.getenv("SMTP_PASSWORD", ""))
+            smtp.send_message(msg)
+        return True
+    except (OSError, ValueError, smtplib.SMTPException):
+        return False
+
+
+def issue_link(r: TeaserReview, request: Request, db: Session):
+    project = db.get(PortalProject, r.project_id)
+    user = db.get(PortalUser, project.user_id) if project else None
+    if not user:
+        raise HTTPException(404, "Client not found.")
+    token = secrets.token_urlsafe(32)
+    base = os.getenv("PUBLIC_PORTAL_URL", str(request.base_url).rstrip("/") + "/portal/").rstrip("/")
+    url = base + "/#/delivery/" + quote(token, safe="")
+    r.delivery_hash, r.delivery_expires = digest(token), datetime.now(timezone.utc) + timedelta(days=7)
+    db.commit()
+    return {"emailSent": send_email(user.email, r.title, url), "deliveryUrl": url}
+
+
+@staff.post("/teasers/{review_id}/confirm-payment")
+def confirm_payment(review_id: str, request: Request, db: Session = Depends(get_db)):
+    r = staff_review(db, review_id, True)
+    if r.status != "approved":
+        raise HTTPException(409, "Only an approved teaser can be marked paid.")
+    r.status, r.paid_at = "paid", datetime.now(timezone.utc)
+    db.add(PortalUpdate(project_id=r.project_id, title="Payment confirmed", detail=r.title + " is ready to download."))
+    return issue_link(r, request, db)
+
+
+@staff.post("/teasers/{review_id}/send-link")
+def resend(review_id: str, request: Request, db: Session = Depends(get_db)):
+    r = staff_review(db, review_id, True)
+    if r.status != "paid":
+        raise HTTPException(409, "Confirm payment first.")
+    return issue_link(r, request, db)
+
+
+@router.post("/teaser-delivery", dependencies=[Depends(mutation_guard)])
+def delivery(body: Delivery, db: Session = Depends(get_db)):
+    r = db.scalar(select(TeaserReview).where(TeaserReview.delivery_hash == digest(body.token)))
+    expires = r.delivery_expires if r else None
+    if expires and expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if not r or r.status != "paid" or not expires or expires <= datetime.now(timezone.utc):
+        raise HTTPException(404, "This download link is invalid or expired.")
+    return download_response(r)
+

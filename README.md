@@ -148,3 +148,23 @@ The page at `/` presents six service choices as selectable cards. Once a client 
 Set `BOOKING_TIMEZONE` to the business's IANA time zone in Render before accepting bookings. It defaults to `UTC`. Keep the configured zone stable once bookings are in use. The forms display this zone.
 
 Clients can provide a preferred booking date and time together. In the team workspace, open a project and select **Approve & reserve** with the intended date and time. Subsequent inquiries for the same exact minute receive a 409 response and the customer is asked to choose another time. The team can release a reservation in the project workspace. Reservations apply across all services and cover one exact start time; duration and overlapping time ranges are not tracked. Target dates remain separate from booking times. Requests without a preferred booking time can still be submitted for review.
+
+## Teaser review and manual payments
+
+In the team workspace, open a project and use **Teaser review & delivery** to upload an MP4 (up to 100 MB), enter the amount and select a three-letter currency code such as USD or CAD. The server creates a watermarked preview using FFmpeg. The original remains private in the database.
+
+The client opens **Teaser reviews**, watches the preview, and can request changes or approve it. Feedback is saved in the project conversation and shown to the team. Upload a revised video as a new teaser after changes. Approval opens a payment details page showing the amount, currency, reference and transfer address. The default address is `webshootco@gmail.com`.
+
+After verifying the transfer outside the application, the team selects **Confirm payment**. This releases the original and creates a private download link valid for seven days. The team can issue a replacement link, which invalidates the previous link. No payment provider is connected and payment confirmation is manual.
+
+### Delivery email configuration
+
+Set the following environment variables in Render to enable automatic delivery email:
+
+- `PUBLIC_PORTAL_URL` — the public portal URL, for example `https://webshoot-ai-business-assistant.onrender.com/portal`
+- `TRANSFER_EMAIL` — optional, defaults to `webshootco@gmail.com`
+- `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` — your trusted STARTTLS SMTP settings
+
+Without working SMTP settings, the team receives a private link to copy and share manually after confirming payment. Keep the link private. Verify your SMTP provider permits the sender address. Keep all credentials in environment variables.
+
+Preview processing runs in the web service. If a deployment interrupts processing, use **Retry interrupted preview** after confirming the old job is no longer running. Large videos consume database space and processing memory. For higher volumes, use private object storage and a separate job worker. Browser download controls are hidden for the preview and the watermark is embedded in the video; screen recording remains possible.

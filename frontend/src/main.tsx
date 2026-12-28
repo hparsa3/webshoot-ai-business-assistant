@@ -6,14 +6,16 @@ import type { FileStatus, Message, PortalFile, Project, Service, Status } from '
 import { submitInquiry, portalRequest, PortalError, uploadProjectFile } from './api';
 import type { PortalUser, Workspace } from './api';
 import { TeamConsole } from './TeamConsole';
+import { TeaserReviews, DeliveryPage } from './TeaserReview';
 import { useBookingZone } from './booking';
 import './style.css';
 
-type Page = 'overview' | 'projects' | 'files' | 'messages' | 'account' | 'notifications' | 'request';
+type Page = 'overview' | 'projects' | 'files' | 'messages' | 'account' | 'notifications' | 'request' | 'reviews';
 const navigation: { page: Page; label: string; icon: string }[] = [
   { page: 'overview', label: 'Overview', icon: 'grid' },
   { page: 'projects', label: 'My projects', icon: 'folder' },
   { page: 'files', label: 'Files', icon: 'file' },
+  { page: 'reviews', label: 'Teaser reviews', icon: 'video' },
   { page: 'messages', label: 'Messages', icon: 'message' },
   { page: 'account', label: 'Account', icon: 'user' },
 ];
@@ -278,6 +280,7 @@ function App() {
       throw err;
     }
   }
+  if (path.split('/')[0] === 'delivery') return <DeliveryPage token={path.split('/')[1] || ''} />;
   if (path.split('/')[0] === 'team') return <TeamConsole clientId={path.split('/')[1] === 'clients' ? path.split('/')[2] : undefined} />;
   if (loading) return <main className="login-page"><p role="status">Loading workspace…</p></main>;
   if (!workspace && error) return <main className="login-page"><div className="panel"><p role="alert" className="error">{error}</p><button className="button primary" onClick={refresh}>Retry</button></div></main>;
@@ -290,6 +293,7 @@ function App() {
   if (page === 'overview') content = <Overview projects={projects} files={files} messages={messages} user={user} />;
   else if (page === 'projects') content = <Projects projects={projects} />;
   else if (page === 'project' && project) content = <ProjectDetail project={project} files={files} onPreview={setPreview} upload={upload} />;
+  else if (page === 'reviews' || page === 'review' || page === 'payment') content = <TeaserReviews key={page + (id || '')} id={page === 'reviews' ? undefined : id} payment={page === 'payment'} />;
   else if (page === 'files') content = <Files files={files} onPreview={setPreview} />;
   else if (page === 'messages') content = <Messages projects={projects} messages={messages} id={id} send={send} />;
   else if (page === 'request') content = <RequestForm />;
@@ -299,7 +303,7 @@ function App() {
   return <div className="app-shell">
     <aside className={'sidebar ' + (menu ? 'open' : '')}>
       <a className="sidebar-brand" href="#/overview" onClick={() => setMenu(false)}><BrandMark /><span><strong>Webshoot Inc.</strong><small>Client portal</small></span></a>
-      <nav aria-label="Main navigation">{navigation.map(n => <a key={n.page} href={'#/' + n.page} className={(page === n.page || (page === 'project' && n.page === 'projects')) ? 'active' : ''} onClick={() => setMenu(false)}><Icon name={n.icon} />{n.label}</a>)}</nav>
+      <nav aria-label="Main navigation">{navigation.map(n => <a key={n.page} href={'#/' + n.page} className={(page === n.page || (page === 'project' && n.page === 'projects') || ((page === 'review' || page === 'payment') && n.page === 'reviews')) ? 'active' : ''} onClick={() => setMenu(false)}><Icon name={n.icon} />{n.label}</a>)}</nav>
       <div className="sidebar-foot"><span className="avatar">{initials}</span><span><strong>{user.name}</strong><small>Client</small></span></div>
     </aside>
     {menu && <button className="scrim" aria-label="Close navigation" onClick={() => setMenu(false)} />}

@@ -1,0 +1,29 @@
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, Numeric, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, deferred
+
+from .database import Base
+from .portal_models import new_id
+
+
+class TeaserReview(Base):
+    __tablename__ = "teaser_reviews"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("portal_projects.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(150))
+    filename: Mapped[str] = mapped_column(String(180))
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(String(3))
+    status: Mapped[str] = mapped_column(String(24), default="processing")
+    original: Mapped[bytes] = deferred(mapped_column(LargeBinary))
+    preview: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
+    preview_size: Mapped[int | None] = mapped_column(Integer)
+    original_size: Mapped[int] = mapped_column(Integer)
+    feedback: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivery_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    delivery_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

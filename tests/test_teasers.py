@@ -1,0 +1,115 @@
+import os
+import tempfile
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.database import Base, get_db
+from app.main import app
+from app.portal_models import PortalProject, PortalUser, PortalMessage
+from app.portal_security import hash_password
+from app.teaser_models import TeaserReview
+
+
+class TeaserTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        Base.metadata.create_all(self.engine)
+        self.sessions = sessionmaker(bind=self.engine)
+        with self.sessions() as db:
+            db.add_all([PortalUser(id="a", name="A", email="a@example.com", password_hash=hash_password("password-123456")),
+                        PortalUser(id="b", name="B", email="b@example.com", password_hash=hash_password("password-123456"))])
+            db.flush()
+            db.add_all([PortalProject(id="pa", user_id="a", name="Film", service="videography", status="Planning",
+                                      target=date(2027, 1, 1), milestone="Brief"),
+                        PortalProject(id="pb", user_id="b", name="Other", service="videography", status="Planning",
+                                      target=date(2027, 1, 1), milestone="Brief")])
+            db.commit()
+        def db_override():
+            with self.sessions() as db:
+                yield db
+        app.dependency_overrides[get_db] = db_override
+        self.env = patch.dict(os.environ, {"ADMIN_API_KEY": "test-admin-key", "PUBLIC_PORTAL_URL": "https://example.com/portal",
+                                           "SMTP_HOST": "", "SMTP_FROM": ""})
+        self.env.start()
+        self.client = TestClient(app)
+        self.admin = {"X-Admin-Key": "test-admin-key"}
+        self.guard = {"X-Portal-Request": "1"}
+
+    def tearDown(self):
+        self.client.close()
+        app.dependency_overrides.pop(get_db, None)
+        self.env.stop()
+        self.engine.dispose()
+
+    def login(self, email):
+        return self.client.post("/portal-api/login", headers=self.guard,
+                                json={"email": email, "password": "password-123456"})
+
+    def seed(self):
+        with self.sessions() as db:
+            db.add(TeaserReview(id="r", project_id="pa", title="Trailer", filename="teaser.mp4",
+                                amount=Decimal("125.50"), currency="USD", status="review",
+                                original=b"original", original_size=8, preview=b"preview", preview_size=7))
+            db.commit()
+
+    def test_review_payment_and_private_delivery(self):
+        self.seed()
+        self.assertEqual(self.client.get("/portal-api/teasers").status_code, 401)
+        self.login("b@example.com")
+        self.assertEqual(self.client.get("/portal-api/teasers").json(), [])
+        self.assertEqual(self.client.get("/portal-api/teasers/r/preview").status_code, 404)
+        self.login("a@example.com")
+        self.assertIsNone(self.client.get("/portal-api/teasers").json()[0]["amount"])
+        part = self.client.get("/portal-api/teasers/r/preview", headers={"Range": "bytes=1-3"})
+        self.assertEqual((part.status_code, part.content), (206, b"rev"))
+        self.assertEqual(self.client.get("/portal-api/teasers/r/preview", headers={"Range": "bytes=99-"}).status_code, 416)
+        self.assertEqual(self.client.get("/portal-api/teasers/r/download").status_code, 403)
+        self.assertEqual(self.client.post("/portal-admin/teasers/r/confirm-payment").status_code, 401)
+        self.assertEqual(self.client.post("/portal-admin/teasers/r/confirm-payment", headers=self.admin).status_code, 409)
+        self.assertEqual(self.client.post("/portal-api/teasers/r/approve").status_code, 403)
+        approved = self.client.post("/portal-api/teasers/r/approve", headers=self.guard)
+        self.assertEqual(approved.json()["amount"], "125.50")
+        self.assertEqual(approved.json()["transferEmail"], "webshootco@gmail.com")
+        self.assertEqual(self.client.get("/portal-api/teasers/r/download").status_code, 403)
+        paid = self.client.post("/portal-admin/teasers/r/confirm-payment", headers=self.admin).json()
+        self.assertFalse(paid["emailSent"])
+        token = paid["deliveryUrl"].split("/")[-1]
+        delivery = self.client.post("/portal-api/teaser-delivery", headers=self.guard, json={"token": token})
+        self.assertEqual((delivery.status_code, delivery.content), (200, b"original"))
+        self.assertEqual(self.client.get("/portal-api/teasers/r/download").content, b"original")
+        new = self.client.post("/portal-admin/teasers/r/send-link", headers=self.admin).json()
+        self.assertNotEqual(new["deliveryUrl"], paid["deliveryUrl"])
+        self.assertEqual(self.client.post("/portal-api/teaser-delivery", headers=self.guard, json={"token": token}).status_code, 404)
+        token = new["deliveryUrl"].split("/")[-1]
+        with self.sessions() as db:
+            db.get(TeaserReview, "r").delivery_expires = datetime.now(timezone.utc) - timedelta(seconds=1)
+            db.commit()
+        self.assertEqual(self.client.post("/portal-api/teaser-delivery", headers=self.guard, json={"token": token}).status_code, 404)
+
+    def test_feedback_and_upload_validation(self):
+        self.seed()
+        self.login("a@example.com")
+        result = self.client.post("/portal-api/teasers/r/feedback", headers=self.guard, json={"text": "Please shorten the intro."})
+        self.assertEqual(result.json()["status"], "changes_requested")
+        self.assertEqual(self.client.post("/portal-api/teasers/r/approve", headers=self.guard).status_code, 409)
+        with self.sessions() as db:
+            self.assertIn("Please shorten", db.query(PortalMessage).one().text)
+        path = "/portal-admin/projects/pa/teasers?title=New&amount=25&currency=USD"
+        self.assertEqual(self.client.post(path, headers=self.admin, content=b"invalid video").status_code, 415)
+        with patch("app.teaser_api.make_preview") as process:
+            response = self.client.post(path, headers=self.admin, content=b"0000ftypisomtest")
+            self.assertEqual(response.status_code, 200)
+            process.assert_called_once()
+        self.assertEqual(response.json()["status"], "processing")
+
+
+if __name__ == "__main__":
+    unittest.main()
