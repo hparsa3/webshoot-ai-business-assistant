@@ -171,6 +171,8 @@ The team can use **Delete teaser** to permanently remove a teaser, its stored or
 
 In **Team workspace → Projects**, use **Search & filter projects** to search by project name, client name or email, and filter by target or creation date, year or full date. **Delete project** permanently removes the project and its files, teasers, messages, updates and reservation after confirmation. The client account and original inquiry remain. Existing teaser delivery links stop working.
 
+In **Clients**, use **Edit client** to correct the name or email. Changing the email invalidates existing sessions and invitation/reset links. **Delete client** permanently removes the account and its associated projects and project data after confirmation. Original public inquiries remain. Project settings also allow editing the project name and service.
+
 ### Delivery email configuration
 
 Set the following environment variables in Render to enable automatic delivery email:

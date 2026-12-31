@@ -65,6 +65,10 @@ class UserCreate(EmailInput):
     password: str = Field(min_length=12, max_length=256)
 
 
+class UserEdit(EmailInput):
+    name: str = Field(min_length=1, max_length=100)
+
+
 class ProjectCreate(BaseModel):
     user_id: str
     name: str = Field(min_length=1, max_length=150)
@@ -75,6 +79,8 @@ class ProjectCreate(BaseModel):
 
 
 class ProjectEdit(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=150)
+    service: Service | None = None
     status: Status
     target: date
     milestone: str = Field(min_length=1, max_length=200)
@@ -431,8 +437,10 @@ def edit_project(project_id: str, data: ProjectEdit, db: Session = Depends(get_d
         raise HTTPException(404, "Project not found")
     if data.status == "Confirmed" and not db.get(ProjectBooking, project_id):
         raise HTTPException(422, "Approve and reserve a date in the project workspace first.")
-    for key, value in data.model_dump().items():
-        setattr(project, key, value)
+    if data.name is not None and not data.name.strip():
+        raise HTTPException(422, "Enter a project name.")
+    for key, value in data.model_dump(exclude_none=True).items():
+        setattr(project, key, value.strip() if key == "name" else value)
     db.commit()
     return project_data(project, db)
 

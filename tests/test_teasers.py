@@ -16,7 +16,8 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
-from app.portal_models import PortalProject, PortalUser, PortalMessage, PortalUpdate, PortalAttachment, ProjectBooking
+from app.portal_models import PortalProject, PortalUser, PortalMessage, PortalUpdate, PortalAttachment, ProjectBooking, PortalSession
+from app.account_models import AccountToken
 from app.portal_security import hash_password
 from app.teaser_models import TeaserChunk, TeaserDriveSource, TeaserReview
 from app.media_chunks import CHUNK_SIZE, add_chunk
@@ -229,6 +230,48 @@ class TeaserTests(unittest.TestCase):
         with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}), patch("openai.OpenAI") as provider:
             provider.return_value.responses.parse.return_value = SimpleNamespace(output_parsed=None)
             self.assertEqual(self.client.post(path, headers=self.admin).status_code, 502)
+
+    def test_edit_client_and_project(self):
+        with self.sessions() as db:
+            db.add(PortalSession(token_hash="session", user_id="a", expires_at=datetime.now(timezone.utc) + timedelta(days=1)))
+            db.add(AccountToken(token_hash="token", user_id="a", purpose="reset", expires_at=datetime.now(timezone.utc) + timedelta(days=1)))
+            db.commit()
+        path = "/portal-admin/users/a"
+        self.assertEqual(self.client.patch(path, json={"name": "New", "email": "new@example.com"}).status_code, 401)
+        duplicate = self.client.patch(path, headers=self.admin, json={"name": "New", "email": "b@example.com"})
+        self.assertEqual(duplicate.status_code, 409)
+        result = self.client.patch(path, headers=self.admin, json={"name": "New", "email": "NEW@example.com"})
+        self.assertEqual(result.json()["email"], "new@example.com")
+        with self.sessions() as db:
+            self.assertIsNone(db.get(PortalSession, "session"))
+            self.assertIsNone(db.get(AccountToken, "token"))
+        result = self.client.patch("/portal-admin/projects/pa", headers=self.admin, json={
+            "name": "Corrected", "service": "photography", "status": "Planning",
+            "target": "2027-01-01", "milestone": "Brief"})
+        self.assertEqual(result.json()["name"], "Corrected")
+        self.assertEqual(result.json()["service"], "photography")
+
+    def test_delete_client_removes_only_own_projects(self):
+        self.seed()
+        with self.sessions() as db:
+            db.add(PortalSession(token_hash="session", user_id="a", expires_at=datetime.now(timezone.utc) + timedelta(days=1)))
+            db.add(AccountToken(token_hash="token", user_id="a", purpose="reset", expires_at=datetime.now(timezone.utc) + timedelta(days=1)))
+            add_chunk(db, "r", "original", 0, b"original")
+            db.commit()
+        path = "/portal-admin/users/a"
+        self.assertEqual(self.client.delete(path).status_code, 401)
+        with patch("app.teaser_api.preview_lock", return_value=nullcontext(False)):
+            self.assertEqual(self.client.delete(path, headers=self.admin).status_code, 409)
+        with patch("app.teaser_api.preview_lock", return_value=nullcontext(True)):
+            self.assertEqual(self.client.delete(path, headers=self.admin).status_code, 204)
+        with self.sessions() as db:
+            self.assertIsNone(db.get(PortalUser, "a"))
+            self.assertIsNone(db.get(PortalProject, "pa"))
+            self.assertIsNotNone(db.get(PortalProject, "pb"))
+            self.assertIsNone(db.get(TeaserReview, "r"))
+            self.assertEqual(db.query(TeaserChunk).count(), 0)
+            self.assertIsNone(db.get(PortalSession, "session"))
+            self.assertIsNone(db.get(AccountToken, "token"))
 
 
 if __name__ == "__main__":

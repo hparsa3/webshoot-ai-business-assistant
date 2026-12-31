@@ -189,21 +189,25 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
     project = db.scalar(select(PortalProject).where(PortalProject.id == project_id).with_for_update())
     if not project:
         raise HTTPException(404, "Project not found.")
-    review_ids = db.scalars(select(TeaserReview.id).where(TeaserReview.project_id == project_id)
-                            .order_by(TeaserReview.id).with_for_update()).all()
     with ExitStack() as locks:
-        for review_id in review_ids:
-            if not locks.enter_context(preview_lock(review_id)):
-                raise HTTPException(409, "A teaser is being processed. Wait for it to finish before deleting the project.")
-        if review_ids:
-            db.execute(delete(TeaserChunk).where(TeaserChunk.review_id.in_(review_ids)))
-            db.execute(delete(TeaserDriveSource).where(TeaserDriveSource.review_id.in_(review_ids)))
-            db.execute(delete(TeaserReview).where(TeaserReview.id.in_(review_ids)))
-        for model in (PortalAttachment, PortalMessage, PortalUpdate, ProjectBooking):
-            db.execute(delete(model).where(model.project_id == project_id))
-        db.delete(project)
+        remove_project_records(project, db, locks)
         db.commit()
     return Response(status_code=204)
+
+
+def remove_project_records(project: PortalProject, db: Session, locks: ExitStack) -> None:
+    review_ids = db.scalars(select(TeaserReview.id).where(TeaserReview.project_id == project.id)
+                            .order_by(TeaserReview.id).with_for_update()).all()
+    for review_id in review_ids:
+        if not locks.enter_context(preview_lock(review_id)):
+            raise HTTPException(409, "A teaser is being processed. Wait for it to finish before deleting the project.")
+    if review_ids:
+        db.execute(delete(TeaserChunk).where(TeaserChunk.review_id.in_(review_ids)))
+        db.execute(delete(TeaserDriveSource).where(TeaserDriveSource.review_id.in_(review_ids)))
+        db.execute(delete(TeaserReview).where(TeaserReview.id.in_(review_ids)))
+    for model in (PortalAttachment, PortalMessage, PortalUpdate, ProjectBooking):
+        db.execute(delete(model).where(model.project_id == project.id))
+    db.delete(project)
 
 
 @router.get("/teasers")

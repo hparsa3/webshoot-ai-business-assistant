@@ -31,6 +31,34 @@ function activityDate(timestamp: string | null) {
   });
 }
 
+function ClientEditor({ client, keyValue, onSaved, onCancel }: {
+  client: TeamWorkspace['users'][number]; keyValue: string; onSaved: () => void; onCancel: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const name = value(data, 'name'), email = value(data, 'email');
+    if (email.toLowerCase() !== client.email.toLowerCase() &&
+      !window.confirm('Changing the email signs the client out and invalidates existing invitation and reset links. Continue?')) return;
+    setBusy(true); setError('');
+    try {
+      await teamRequest(keyValue, '/users/' + encodeURIComponent(client.id), 'PATCH', { name, email });
+      onSaved();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not update client.'); }
+    finally { setBusy(false); }
+  }
+  return <form className="panel team-form conversion-form" onSubmit={submit}>
+    <h3>Edit client</h3>
+    <label className="field">Name<input name="name" defaultValue={client.name} maxLength={100} required /></label>
+    <label className="field">Email<input name="email" type="email" defaultValue={client.email} maxLength={254} required /></label>
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save client'}</button>
+      <button className="button secondary" type="button" disabled={busy} onClick={onCancel}>Cancel</button></div>
+  </form>;
+}
+
 function ConvertInquiry({ clientId, inquiry, keyValue, onCancel, onCreated }: {
   clientId: string; inquiry: ClientDetail['inquiries'][number]; keyValue: string;
   onCancel: () => void; onCreated: () => void;
@@ -69,6 +97,7 @@ function ClientProfile({ clientId, keyValue, onBack, onProject, onChanged }: {
   const [refresh, setRefresh] = useState(0);
   const [converting, setConverting] = useState('');
   const [notice, setNotice] = useState('');
+  const [editing, setEditing] = useState(false);
   useEffect(() => {
     let active = true;
     setDetail(null); setError('');
@@ -88,6 +117,9 @@ function ClientProfile({ clientId, keyValue, onBack, onProject, onChanged }: {
         <span className="profile-avatar">{detail.client.name.trim().split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase()}</span>
         <div><p className="eyebrow">Client profile</p><h1>{detail.client.name}</h1><a className="text-link" href={'mailto:' + detail.client.email}>{detail.client.email}</a></div>
       </div><div className="profile-login"><small>Last login</small><strong>{loginDateLabel(detail.client.lastLoginAt)}</strong></div></section>
+      {editing ? <ClientEditor client={detail.client} keyValue={keyValue} onCancel={() => setEditing(false)}
+        onSaved={() => { setEditing(false); setNotice('Client updated.'); setRefresh(n => n + 1); onChanged(); }} />
+        : <div className="actions"><button className="button secondary" onClick={() => setEditing(true)}>Edit client</button></div>}
       {detail.client.invitationPending && <section className="panel profile-section">
         <h2>Account invitation</h2><p className="muted">This client has not activated their account.</p>
         <button className="button secondary" onClick={async () => {
@@ -206,6 +238,7 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
   async function edit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const data = new FormData(e.currentTarget);
     await run(() => teamRequest(keyValue, '/projects/' + project.id, 'PATCH', {
+      name: value(data, 'name'), service: value(data, 'service'),
       status: value(data, 'status'), target: value(data, 'target'), milestone: value(data, 'milestone'),
     }), 'Project updated.');
   }
@@ -250,6 +283,8 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
       </form>}
     </section>
     <form className="panel team-form" onSubmit={edit}><h2>Project settings</h2>
+      <label className="field">Project name<input name="name" defaultValue={project.name} maxLength={150} required /></label>
+      <label className="field">Service<select name="service" defaultValue={project.service}>{services.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
       <label className="field">Status<select name="status" defaultValue={project.status}>{statuses.filter(s => s !== 'Confirmed' || !!project.booking).map(s => <option key={s}>{s}</option>)}</select></label>
       <label className="field">Target date<input name="target" type="date" defaultValue={project.target} required /></label>
       <label className="field">Next milestone<input name="milestone" defaultValue={project.milestone} maxLength={200} required /></label>
@@ -278,6 +313,7 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
   const [workspace, setWorkspace] = useState<TeamWorkspace | null>(null);
   const [section, setSection] = useState<'projects' | 'clients' | 'client' | 'create'>('projects');
   const [clientSearch, setClientSearch] = useState('');
+  const [editingClient, setEditingClient] = useState('');
   const [loginYear, setLoginYear] = useState('');
   const [loginDate, setLoginDate] = useState('');
   const [projectSearch, setProjectSearch] = useState('');
@@ -341,6 +377,11 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
     const ok = await run(() => teamRequest(keyValue, '/projects/' + encodeURIComponent(id), 'DELETE'), 'Project deleted.');
     if (ok && selected === id) setSelected('');
   }
+  async function removeClient(id: string, name: string) {
+    if (!window.confirm('Permanently delete client "' + name + '" and all their projects, files, teasers and messages? This cannot be undone.')) return;
+    const ok = await run(() => teamRequest(keyValue, '/users/' + encodeURIComponent(id), 'DELETE'), 'Client and associated projects deleted.');
+    if (ok) { setEditingClient(''); if (workspace?.projects.some(p => p.id === selected && p.userId === id)) setSelected(''); }
+  }
   return <div className="team-shell">
     <header className="team-header"><TeamBrand /><div className="actions"><a href="#/overview" className="button secondary">Client portal</a><button className="button secondary" onClick={() => { setKeyValue(''); setWorkspace(null); setSelected(''); setSection('projects'); setNotice(''); setError(''); }}>Sign out</button></div></header>
     <main className="content">
@@ -367,6 +408,10 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
           return <div className="team-client-row" key={u.id}>
             <div><strong><a className="text-link" href={'#/team/clients/' + encodeURIComponent(u.id)}>{u.name} →</a></strong><small>{u.email}</small><small>Last login · {loginDateLabel(u.lastLoginAt)}</small><small>{projects.length} project{projects.length === 1 ? '' : 's'}</small></div>
             <div>{projects.map(p => <button className="text-link" key={p.id} onClick={() => { setSelected(p.id); setSection('projects'); }}>{p.name} →</button>)}</div>
+            <div className="actions"><button className="button secondary compact" disabled={busy} onClick={() => setEditingClient(editingClient === u.id ? '' : u.id)}>Edit client</button>
+              <button className="button danger compact" disabled={busy} onClick={() => void removeClient(u.id, u.name)}>Delete client</button></div>
+            {editingClient === u.id && <ClientEditor client={u} keyValue={keyValue} onCancel={() => setEditingClient('')}
+              onSaved={() => { setEditingClient(''); setNotice('Client updated.'); void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} />}
           </div>;
         })}
         {workspace.users.length > 0 && !matchingClients.length && <p className="muted">No matching clients.</p>}

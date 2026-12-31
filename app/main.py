@@ -28,6 +28,7 @@ from .teaser_api import router as teaser_router, staff as teaser_staff
 from .teaser_media import preview_recovery_loop, wake_previews
 from .account_api import router as account_router, staff as account_staff
 from .project_assistant import staff as assistant_staff
+from .client_management import staff as client_management_staff
 
 
 logger = logging.getLogger(__name__)
@@ -139,6 +140,7 @@ app.include_router(teaser_staff, dependencies=[Depends(require_admin_key)])
 app.include_router(account_router)
 app.include_router(account_staff, dependencies=[Depends(require_admin_key)])
 app.include_router(assistant_staff, dependencies=[Depends(require_admin_key)])
+app.include_router(client_management_staff, dependencies=[Depends(require_admin_key)])
 
 
 @app.get("/booking-config", tags=["booking"])
