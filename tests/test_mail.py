@@ -10,6 +10,8 @@ from app.mail import resend_error_category, send_mail
 
 class MailTests(unittest.TestCase):
     def test_error_categories_do_not_return_private_response(self):
+        edge_error = HTTPError("https://api.resend.com/emails", 403, "Forbidden", {}, io.BytesIO(b"error code: 1010"))
+        self.assertEqual(resend_error_category(edge_error), "edge_client_signature")
         for message, expected in [("Domain example.com is not verified", "sender_domain"),
                                   ("API key is restricted to a domain", "domain_restriction"),
                                   ("You can only send testing emails", "testing_recipient"),
@@ -28,6 +30,7 @@ class MailTests(unittest.TestCase):
         request = call.call_args.args[0]
         self.assertEqual(request.full_url, "https://api.resend.com/emails")
         self.assertEqual(request.get_header("Authorization"), "Bearer re_test")
+        self.assertEqual(request.get_header("User-agent"), "WebshootPortal/1.0")
         payload = json.loads(request.data)
         self.assertEqual(payload["to"], ["client@example.com"])
         self.assertEqual(payload["reply_to"], "webshootco@gmail.com")

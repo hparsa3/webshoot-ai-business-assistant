@@ -13,7 +13,10 @@ logger = logging.getLogger(__name__)
 def resend_error_category(exc: HTTPError) -> str:
     # Never log the raw response, which may contain addresses or other private data.
     try:
-        data = json.loads(exc.read(4096).decode("utf-8"))
+        raw = exc.read(4096).decode("utf-8")
+        if raw.strip().lower() == "error code: 1010":
+            return "edge_client_signature"
+        data = json.loads(raw)
         if not isinstance(data, dict):
             return "unknown"
         message = str(data.get("message", "")).lower()
@@ -37,7 +40,8 @@ def send_resend(to: str, subject: str, body: str, key: str, sender: str) -> bool
     if reply_to:
         payload["reply_to"] = reply_to
     request = Request("https://api.resend.com/emails", data=json.dumps(payload).encode("utf-8"),
-                      headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}, method="POST")
+                      headers={"Authorization": "Bearer " + key, "Content-Type": "application/json",
+                               "Accept": "application/json", "User-Agent": "WebshootPortal/1.0"}, method="POST")
     try:
         with urlopen(request, timeout=15) as response:
             return 200 <= response.status < 300
