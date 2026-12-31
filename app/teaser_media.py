@@ -12,6 +12,7 @@ from sqlalchemy import text
 from .database import SessionLocal, engine
 from .media_chunks import CHUNK_SIZE, add_chunk, clear_chunks, has_chunks, read_chunks
 from .teaser_models import TeaserDriveSource, TeaserReview
+from .portal_models import PortalProject
 from .drive_source import DriveImportError, import_drive_original
 
 logger = logging.getLogger(__name__)
@@ -109,6 +110,9 @@ def _make_preview(review_id: str) -> None:
                             add_chunk(db, review_id, "preview", position, chunk)
                             position += 1
                     review.preview, review.preview_size, review.status = b"", output.stat().st_size, "review"
+                    project = db.get(PortalProject, review.project_id)
+                    if project and project.status != "Completed":
+                        project.status = "Awaiting feedback"
                     db.commit()
     except Exception as exc:
         if isinstance(exc, DriveImportError):

@@ -70,12 +70,67 @@ function Overview({ projects, files, messages, user }: { projects: Project[]; fi
   </>;
 }
 function Empty({ title, text }: { title: string; text: string }) { return <div className="empty"><Icon name="folder" size={28} /><h3>{title}</h3><p>{text}</p></div>; }
-function Projects({ projects }: { projects: Project[] }) {
+function Projects({ projects, onChange, onDelete }: {
+  projects: Project[]; onChange: (project: Project) => void; onDelete: (id: string) => void;
+}) {
   const [filter, setFilter] = useState('All projects');
-  const visible = projects.filter(p => filter === 'All projects' || p.status === filter);
+  const [search, setSearch] = useState('');
+  const [date, setDate] = useState('');
+  const [amount, setAmount] = useState('');
+  const [editing, setEditing] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const visible = projects.filter(p => (filter === 'All projects' || p.status === filter)
+    && p.name.toLowerCase().includes(search.trim().toLowerCase())
+    && (!date || p.target === date)
+    && (!amount || (p.price && Number(p.price.amount) === Number(amount))));
+  async function save(e: React.FormEvent<HTMLFormElement>, p: Project) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    setBusy(true); setError('');
+    try {
+      const result = await portalRequest<Project>('/projects/' + encodeURIComponent(p.id), 'PATCH', {
+        name: String(data.get('name')).trim(), target: data.get('target'),
+      });
+      onChange({ ...p, ...result }); setEditing('');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save project.'); }
+    finally { setBusy(false); }
+  }
+  async function remove(p: Project) {
+    if (!window.confirm('Permanently delete "' + p.name + '" and its files, messages, teasers and reservation? Download links will stop working.')) return;
+    setBusy(true); setError('');
+    try {
+      await portalRequest('/projects/' + encodeURIComponent(p.id), 'DELETE');
+      onDelete(p.id); if (editing === p.id) setEditing('');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not delete project.'); }
+    finally { setBusy(false); }
+  }
   return <><Heading eyebrow="Workspace" title="My projects" subtitle="Track progress and see the next step for each project." action={<LinkButton to="request" icon="plus">Start a Project</LinkButton>} />
     <div className="filters" aria-label="Filter projects">{['All projects', ...statuses].map(s => <button key={s} className={filter === s ? 'selected' : ''} aria-pressed={filter === s} onClick={() => setFilter(s)}>{s}</button>)}</div>
-    {visible.length ? <div className="project-grid">{visible.map(p => <ProjectCard key={p.id} project={p} />)}</div> : <Empty title="No matching projects" text="Choose another status to see more projects." />}<StatusKey />
+    <details className="project-search"><summary>Search &amp; filter projects</summary>
+      <div className="client-filters">
+        <label className="field">Project name<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search project" /></label>
+        <label className="field">Target date<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+        <label className="field">Amount<input type="number" min="0" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Exact amount" /></label>
+        <button className="button secondary compact" onClick={() => { setSearch(''); setDate(''); setAmount(''); setFilter('All projects'); }}>Clear filters</button>
+      </div>
+    </details>
+    {error && <p className="error" role="alert">{error}</p>}
+    {visible.length ? <div className="client-project-list">{visible.map(p => <section className="panel client-project-item" key={p.id}>
+      <div className="client-project-row">
+        <a className="client-project-name" href={'#/project/' + p.id}><strong>{p.name}</strong><small>{serviceLabel(p.service)}</small></a>
+        <Badge status={p.status} /><span className="project-meta"><small>Target date</small>{formatDate(p.target)}</span>
+        <span className="project-meta"><small>Amount</small>{p.price ? p.price.amount + ' ' + p.price.currency : '—'}</span>
+        <div className="table-actions"><button className="button secondary compact" disabled={busy} onClick={() => { setError(''); setEditing(editing === p.id ? '' : p.id); }}>Edit</button>
+          <button className="button danger compact" disabled={busy} onClick={() => void remove(p)}>Delete</button></div>
+      </div>
+      {editing === p.id && <form className="client-project-edit" onSubmit={e => void save(e, p)}>
+        <label className="field">Project name<input name="name" defaultValue={p.name} maxLength={150} required /></label>
+        <label className="field">Target date<input name="target" type="date" defaultValue={p.target} required /></label>
+        <div className="actions"><button className="button primary compact" disabled={busy}>Save</button>
+          <button type="button" className="button secondary compact" onClick={() => setEditing('')}>Cancel</button></div>
+      </form>}
+    </section>)}</div> : <Empty title="No matching projects" text="Change the filters or start a new project." />}<StatusKey />
   </>;
 }
 function UploadForm({ projectId, upload }: { projectId: string; upload: (id: string, file: File, progress: (n: number) => void) => Promise<void> }) {
@@ -333,7 +388,9 @@ function App() {
   const initials = user.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
   let content: React.ReactNode;
   if (page === 'overview') content = <Overview projects={projects} files={files} messages={messages} user={user} />;
-  else if (page === 'projects') content = <Projects projects={projects} />;
+  else if (page === 'projects') content = <Projects projects={projects}
+    onChange={project => setWorkspace(old => old ? { ...old, projects: old.projects.map(p => p.id === project.id ? { ...p, ...project } : p) } : old)}
+    onDelete={id => setWorkspace(old => old ? { ...old, projects: old.projects.filter(p => p.id !== id), files: old.files.filter(f => f.projectId !== id), messages: old.messages.filter(m => m.projectId !== id) } : old)} />;
   else if (page === 'project' && project) content = <ProjectDetail project={project} files={files} onPreview={setPreview} upload={upload} />;
   else if (page === 'reviews' || page === 'review' || page === 'payment') content = <TeaserReviews key={page + (id || '')} id={page === 'reviews' ? undefined : id} payment={page === 'payment'} />;
   else if (page === 'files') content = <Files files={files} onPreview={setPreview} />;

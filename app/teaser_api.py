@@ -225,6 +225,9 @@ def feedback(review_id: str, body: Feedback, user: PortalUser = Depends(current_
     if r.status != "review" or not body.text.strip():
         raise HTTPException(409, "This teaser cannot accept changes right now.")
     r.feedback, r.status = body.text.strip(), "changes_requested"
+    project = db.get(PortalProject, r.project_id)
+    if project:
+        project.status = "In progress"
     db.add(PortalMessage(project_id=r.project_id, author="You", text="Teaser changes requested — " + r.title + ": " + r.feedback))
     db.commit()
     return review_data(r, db)
@@ -236,6 +239,9 @@ def approve(review_id: str, user: PortalUser = Depends(current_user), db: Sessio
     if r.status != "review":
         raise HTTPException(409, "This teaser cannot be approved right now.")
     r.status, r.approved_at = "approved", datetime.now(timezone.utc)
+    project = db.get(PortalProject, r.project_id)
+    if project and project.status != "Completed":
+        project.status = "In progress"
     db.add(PortalUpdate(project_id=r.project_id, title="Teaser approved", detail=r.title + " is awaiting payment confirmation."))
     db.commit()
     return review_data(r, db)
@@ -315,6 +321,9 @@ def confirm_payment(review_id: str, request: Request, db: Session = Depends(get_
     if r.status != "approved":
         raise HTTPException(409, "Only an approved teaser can be marked paid.")
     r.status, r.paid_at = "paid", datetime.now(timezone.utc)
+    project = db.get(PortalProject, r.project_id)
+    if project:
+        project.status = "Completed"
     db.add(PortalUpdate(project_id=r.project_id, title="Payment confirmed", detail=r.title + " is ready to download."))
     return issue_link(r, request, db)
 

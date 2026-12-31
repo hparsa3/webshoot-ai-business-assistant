@@ -15,13 +15,14 @@ from fastapi.security import APIKeyHeader
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import BigInteger, inspect, select, text
+from sqlalchemy import BigInteger, inspect, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .database import Base, engine, get_db
 from .models import InquiryRecord
-from .portal_models import ProjectBooking
+from .portal_models import PortalProject, ProjectBooking
+from .teaser_models import TeaserReview
 from .booking import booking_start, booking_zone_name, lock_booking_schedule
 from .portal_api import router as portal_router, staff as portal_staff
 from .teaser_api import router as teaser_router, staff as teaser_staff
@@ -106,6 +107,16 @@ def ensure_teaser_size_columns(connection):
             connection.execute(text(f"ALTER TABLE teaser_reviews ALTER COLUMN {name} TYPE BIGINT"))
 
 
+def reconcile_paid_projects(connection):
+    """Repair legacy planning projects whose latest teaser has already been paid."""
+    latest_status = (select(TeaserReview.status).where(TeaserReview.project_id == PortalProject.id)
+                     .order_by(TeaserReview.created_at.desc(), TeaserReview.id.desc()).limit(1)
+                     .correlate(PortalProject).scalar_subquery())
+    connection.execute(update(PortalProject).where(
+        PortalProject.status == "Planning", latest_status == "paid"
+    ).values(status="Completed"))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -114,6 +125,7 @@ async def lifespan(_: FastAPI):
         ensure_portal_project_date_column(connection)
         ensure_portal_inquiry_link(connection)
         ensure_teaser_size_columns(connection)
+        reconcile_paid_projects(connection)
         columns = {column["name"] for column in inspect(connection).get_columns("inquiries")}
         for name, sql_type in (("draft_reply", "TEXT"), ("booking_date", "DATE"), ("booking_time", "TIME")):
             if name not in columns:

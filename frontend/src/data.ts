@@ -18,6 +18,7 @@ export interface Project {
   status: Status;
   target: string;
   milestone: string;
+  price?: { amount: string; currency: string } | null;
   booking?: { date: string; time: string; timeZone: string } | null;
   updates: { title: string; detail: string; date: string }[];
 }

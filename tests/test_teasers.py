@@ -88,6 +88,10 @@ class TeaserTests(unittest.TestCase):
         self.assertEqual(approved.json()["transferEmail"], "webshootco@gmail.com")
         self.assertEqual(self.client.get("/portal-api/teasers/r/download").status_code, 403)
         paid = self.client.post("/portal-admin/teasers/r/confirm-payment", headers=self.admin).json()
+        workspace = self.client.get("/portal-api/workspace").json()
+        project = next(p for p in workspace["projects"] if p["id"] == "pa")
+        self.assertEqual(project["status"], "Completed")
+        self.assertEqual(project["price"], {"amount": "125.50", "currency": "USD"})
         self.assertFalse(paid["emailSent"])
         token = paid["deliveryUrl"].split("/")[-1]
         delivery = self.client.post("/portal-api/teaser-delivery", headers=self.guard, json={"token": token})
@@ -107,6 +111,7 @@ class TeaserTests(unittest.TestCase):
         self.login("a@example.com")
         result = self.client.post("/portal-api/teasers/r/feedback", headers=self.guard, json={"text": "Please shorten the intro."})
         self.assertEqual(result.json()["status"], "changes_requested")
+        self.assertEqual(self.client.get("/portal-api/workspace").json()["projects"][0]["status"], "In progress")
         self.assertEqual(self.client.post("/portal-api/teasers/r/approve", headers=self.guard).status_code, 409)
         with self.sessions() as db:
             self.assertIn("Please shorten", db.query(PortalMessage).one().text)

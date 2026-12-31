@@ -127,6 +127,20 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(self.client.post("/portal-api/logout", headers=self.headers).status_code, 200)
         self.assertEqual(self.client.get("/portal-api/workspace").status_code, 401)
 
+    def test_client_project_edit_and_delete_are_scoped(self):
+        self.client.post("/portal-api/login", headers=self.headers, json={
+            "email": "a@example.com", "password": "test-password-123"
+        })
+        body = {"name": "Updated", "target": "2027-03-01"}
+        self.assertEqual(self.client.patch("/portal-api/projects/pa", json=body).status_code, 403)
+        self.assertEqual(self.client.patch("/portal-api/projects/pb", headers=self.headers, json=body).status_code, 404)
+        self.assertEqual(self.client.delete("/portal-api/projects/pb", headers=self.headers).status_code, 404)
+        self.assertEqual(self.client.patch("/portal-api/projects/pa", headers=self.headers, json=body).json()["name"], "Updated")
+        self.assertEqual(self.client.delete("/portal-api/projects/pa", headers=self.headers).status_code, 204)
+        self.assertEqual(self.client.get("/portal-api/workspace").json()["projects"], [])
+        with self.sessions() as db:
+            self.assertIsNotNone(db.get(PortalProject, "pb"))
+
     def test_logout_revokes_session_and_clears_cookie(self):
         login = self.client.post("/portal-api/login", headers=self.headers, json={
             "email": "a@example.com", "password": "test-password-123"

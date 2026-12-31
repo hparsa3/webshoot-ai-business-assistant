@@ -208,6 +208,20 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .team-client-row .text-link { display: block; background: none; border: 0; padding: 4px 0; text-align: left; }
 .client-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; }
 .client-filters .field { flex: 1 1 150px; }
+.client-project-list { display: grid; gap: 12px; }
+.client-project-row { display: grid; grid-template-columns: minmax(130px, 2fr) minmax(115px, 1fr) minmax(100px, 1fr) minmax(80px, 1fr) auto; align-items: center; gap: 14px; }
+.client-project-name, .project-meta { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.client-project-name { color: var(--ink); }
+.client-project-name:hover strong { text-decoration: underline; }
+.project-meta { font-size: 14px; }
+.client-project-edit { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+@media (max-width: 1050px) {
+  .client-project-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .client-project-row { grid-template-columns: 1fr; gap: 10px; }
+  .client-project-row .table-actions { justify-content: flex-start; }
+}
 .client-table-wrap { overflow-x: auto; margin-top: 16px; }
 .client-table { width: 100%; border-collapse: collapse; text-align: center; }
 .client-table th { background: #f0ece2; color: var(--muted); font-size: 12px; font-weight: 700; }

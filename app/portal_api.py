@@ -283,6 +283,7 @@ def portal_events(request: Request):
 
 @router.get("/workspace")
 def workspace(user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    from .teaser_models import TeaserReview
     projects = db.scalars(select(PortalProject).where(PortalProject.user_id == user.id)).all()
     ids = [p.id for p in projects]
     messages = db.scalars(select(PortalMessage).where(PortalMessage.project_id.in_(ids))
@@ -290,7 +291,15 @@ def workspace(user: PortalUser = Depends(current_user), db: Session = Depends(ge
     files = db.scalars(select(PortalAttachment).where(PortalAttachment.project_id.in_(ids))
                        .order_by(PortalAttachment.created_at.desc())).all() if ids else []
     read_ids = db.scalars(select(MessageRead.message_id).where(MessageRead.user_id == user.id)).all()
-    return {"user": user_data(user), "projects": [project_data(p, db) for p in projects],
+    prices = {}
+    if ids:
+        reviews = db.scalars(select(TeaserReview).where(
+            TeaserReview.project_id.in_(ids), TeaserReview.status.in_(["approved", "paid"])
+        ).order_by(TeaserReview.created_at.desc(), TeaserReview.id.desc())).all()
+        for review in reviews:
+            prices.setdefault(review.project_id, {"amount": str(review.amount), "currency": review.currency})
+    return {"user": user_data(user), "projects": [
+                {**project_data(p, db), "price": prices.get(p.id)} for p in projects],
             "readMessageIds": read_ids,
             "files": [attachment_data(f) for f in files],
             "messages": [{"id": m.id, "projectId": m.project_id, "author": m.author,
@@ -299,6 +308,39 @@ def workspace(user: PortalUser = Depends(current_user), db: Session = Depends(ge
 
 class MessageReadInput(BaseModel):
     message_id: str | None = Field(default=None, max_length=36)
+
+
+class ClientProjectEdit(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+    target: date
+
+
+@router.patch("/projects/{project_id}", dependencies=[Depends(mutation_guard)])
+def client_edit_project(project_id: str, data: ClientProjectEdit,
+                        user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    project = owned_project(project_id, user, db)
+    if not data.name.strip():
+        raise HTTPException(422, "Enter a project name.")
+    project.name, project.target = data.name.strip(), data.target
+    db.commit()
+    return project_data(project, db)
+
+
+@router.delete("/projects/{project_id}", status_code=204, dependencies=[Depends(mutation_guard)])
+def client_delete_project(project_id: str, user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    from contextlib import ExitStack
+    from .teaser_api import remove_project_records
+
+    lock_booking_schedule(db)
+    project = db.scalar(select(PortalProject).where(
+        PortalProject.id == project_id, PortalProject.user_id == user.id
+    ).with_for_update())
+    if not project:
+        raise HTTPException(404, "Project not found.")
+    with ExitStack() as locks:
+        remove_project_records(project, db, locks)
+        db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/notifications/read", dependencies=[Depends(mutation_guard)])
