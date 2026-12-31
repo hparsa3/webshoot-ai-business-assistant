@@ -176,3 +176,15 @@ In **Team workspace → Create client**, choose **Create invitation**. The clien
 The sign-in screen includes **Forgot password?**. Reset links expire after 30 minutes and invalidate existing sessions when used. The response does not reveal whether an email belongs to an account.
 
 For production, set `PUBLIC_PORTAL_URL` to the HTTPS portal URL (for example `https://webshoot-ai-business-assistant.onrender.com/portal`) and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, and your SMTP credentials in Render. Invitation links can be shared privately by the team if email delivery is unavailable. Password recovery requires working SMTP. Never put SMTP credentials or private links in Git.
+
+
+### Resend HTTPS email
+
+Render Free blocks outbound SMTP ports. To send invitations, password resets and teaser delivery links through Resend, verify your sending domain in Resend and set these Render environment variables:
+
+- `RESEND_API_KEY` — a Resend API key with sending permission
+- `RESEND_FROM` — e.g. `Webshoot Inc. <portal@mail.webshootco.com>` after verifying `mail.webshootco.com`
+- `RESEND_REPLY_TO` — optional, e.g. `webshootco@gmail.com`
+- `PUBLIC_PORTAL_URL` — `https://webshoot-ai-business-assistant.onrender.com/portal`
+
+When a Resend key is set, the app uses the HTTPS API. Otherwise it uses the existing SMTP configuration. API acceptance does not guarantee inbox delivery. Check Resend email logs for delivery or bounce details. Never commit the API key.

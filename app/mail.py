@@ -1,10 +1,40 @@
+import json
+import logging
 import os
 import smtplib
 import ssl
 from email.message import EmailMessage
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+logger = logging.getLogger(__name__)
+
+
+def send_resend(to: str, subject: str, body: str, key: str, sender: str) -> bool:
+    payload = {"from": sender, "to": [to], "subject": subject, "text": body}
+    reply_to = os.getenv("RESEND_REPLY_TO", "").strip()
+    if reply_to:
+        payload["reply_to"] = reply_to
+    request = Request("https://api.resend.com/emails", data=json.dumps(payload).encode("utf-8"),
+                      headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}, method="POST")
+    try:
+        with urlopen(request, timeout=15) as response:
+            return 200 <= response.status < 300
+    except HTTPError as exc:
+        logger.warning("Resend email request failed with HTTP status %s", exc.code)
+    except (URLError, OSError, ValueError):
+        logger.warning("Resend email connection failed")
+    return False
 
 
 def send_mail(to: str, subject: str, body: str) -> bool:
+    key = os.getenv("RESEND_API_KEY", "").strip()
+    if key:
+        sender = os.getenv("RESEND_FROM", "").strip()
+        if not sender:
+            logger.warning("Resend sender is not configured")
+            return False
+        return send_resend(to, subject, body, key, sender)
     host, sender = os.getenv("SMTP_HOST"), os.getenv("SMTP_FROM")
     if not host or not sender:
         return False
@@ -19,6 +49,7 @@ def send_mail(to: str, subject: str, body: str) -> bool:
             smtp.send_message(msg)
         return True
     except (OSError, ValueError, smtplib.SMTPException):
+        logger.warning("SMTP email delivery failed")
         return False
 
 

@@ -354,11 +354,15 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
       {section === 'projects' && <>
         <section className="panel team-project-list"><h2>Projects</h2>
           {!workspace.projects.length && <p className="muted">No projects yet. Create a project to begin.</p>}
-          {workspace.projects.map(p => <button key={p.id} className={'team-project-row ' + (selected === p.id ? 'chosen' : '')} onClick={() => setSelected(p.id)}>
-            <span><strong>{p.name}</strong><small>{workspace.users.find(u => u.id === p.userId)?.name} · {p.status}</small></span><span>{formatDate(p.target)} <Icon name="arrow" size={16} /></span>
+          {workspace.projects.map(p => <button key={p.id} className={'team-project-row ' + (selected === p.id ? 'chosen' : '')} aria-expanded={selected === p.id} aria-controls={selected === p.id ? "team-project-details" : undefined}
+            onClick={() => setSelected(current => current === p.id ? "" : p.id)}>
+            <span><strong>{p.name}</strong><small>{workspace.users.find(u => u.id === p.userId)?.name} · {p.status}</small></span><span>{formatDate(p.target)} <span aria-hidden="true">{selected === p.id ? "−" : "+"}</span></span>
           </button>)}
         </section>
-        {project && <ProjectManager key={project.id} project={project} keyValue={keyValue} run={run} messages={workspace.messages} />}
+        {project && <div id="team-project-details">
+          <div className="project-detail-actions"><button className="button secondary compact" onClick={() => setSelected('')}>Close project details</button></div>
+          <ProjectManager key={project.id} project={project} keyValue={keyValue} run={run} messages={workspace.messages} />
+        </div>}
       </>}
       </>}
     </main>
