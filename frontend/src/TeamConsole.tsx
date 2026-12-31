@@ -31,6 +31,37 @@ function activityDate(timestamp: string | null) {
   });
 }
 
+function ProjectEditor({ project, keyValue, onSaved, onCancel }: {
+  project: StaffProject; keyValue: string; onSaved: () => void; onCancel: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    setBusy(true); setError('');
+    try {
+      await teamRequest(keyValue, '/projects/' + encodeURIComponent(project.id), 'PATCH', {
+        name: value(data, 'name'), service: value(data, 'service'),
+        status: value(data, 'status'), target: value(data, 'target'), milestone: value(data, 'milestone'),
+      });
+      onSaved();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not update project.'); }
+    finally { setBusy(false); }
+  }
+  return <form className="panel team-form conversion-form" onSubmit={submit}>
+    <h3>Edit project</h3>
+    <label className="field">Project name<input name="name" defaultValue={project.name} maxLength={150} required /></label>
+    <label className="field">Service<select name="service" defaultValue={project.service}>{services.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
+    <label className="field">Status<select name="status" defaultValue={project.status}>{statuses.filter(s => s !== 'Confirmed' || !!project.booking).map(s => <option key={s}>{s}</option>)}</select></label>
+    <label className="field">Target date<input name="target" type="date" defaultValue={project.target} required /></label>
+    <label className="field">Next milestone<input name="milestone" defaultValue={project.milestone} maxLength={200} required /></label>
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="actions"><button className="button primary" disabled={busy}>Save project</button>
+      <button className="button secondary" type="button" disabled={busy} onClick={onCancel}>Cancel</button></div>
+  </form>;
+}
+
 function ClientEditor({ client, keyValue, onSaved, onCancel }: {
   client: TeamWorkspace['users'][number]; keyValue: string; onSaved: () => void; onCancel: () => void;
 }) {
@@ -314,6 +345,7 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
   const [section, setSection] = useState<'projects' | 'clients' | 'client' | 'create'>('projects');
   const [clientSearch, setClientSearch] = useState('');
   const [editingClient, setEditingClient] = useState('');
+  const [editingProject, setEditingProject] = useState('');
   const [loginYear, setLoginYear] = useState('');
   const [loginDate, setLoginDate] = useState('');
   const [projectSearch, setProjectSearch] = useState('');
@@ -359,7 +391,8 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
   const loginYears = [...new Set(workspace.users.map(u => loginDateKey(u.lastLoginAt).slice(0, 4)).filter(Boolean))].sort().reverse();
   const matchingClients = workspace.users.filter(u => {
     const day = loginDateKey(u.lastLoginAt);
-    return (u.name + ' ' + u.email).toLowerCase().includes(clientSearch.trim().toLowerCase())
+    return [u.name, u.email, ...workspace.projects.filter(p => p.userId === u.id).map(p => p.name)]
+      .join(' ').toLowerCase().includes(clientSearch.trim().toLowerCase())
       && (!loginYear || day.startsWith(loginYear + '-')) && (!loginDate || day === loginDate);
   });
   const projectDay = (p: TeamWorkspace['projects'][number]) =>
@@ -394,26 +427,44 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
       {section === 'client' && <CreateClient keyValue={keyValue} run={run} />}
       {section === 'clients' && <section className="panel team-project-list">
         <h2>Clients ({workspace.users.length})</h2>
-        <label className="field">Search clients<input type="search" value={clientSearch} onChange={e => setClientSearch(e.target.value)} placeholder="Name or email" /></label>
+        <details className="project-search" open={!!(clientSearch || loginYear || loginDate) || undefined}>
+          <summary>Search &amp; filter clients</summary>
         <div className="client-filters">
+          <label className="field">Client or project<input type="search" value={clientSearch} onChange={e => setClientSearch(e.target.value)} placeholder="Name, email or project" /></label>
           <label className="field">Last login year<select value={loginYear} onChange={e => { setLoginYear(e.target.value); setLoginDate(''); }}>
             <option value="">All years</option>{loginYears.map(year => <option key={year} value={year}>{year}</option>)}
           </select></label>
           <label className="field">Last login date<input type="date" value={loginDate} onChange={e => { setLoginDate(e.target.value); setLoginYear(''); }} /></label>
           <button className="button secondary" onClick={() => { setClientSearch(''); setLoginYear(''); setLoginDate(''); }}>Clear filters</button>
         </div>
+        </details>
         {!workspace.users.length && <p className="muted">No clients yet. Use Create client to add one.</p>}
-        {matchingClients.map(u => {
-          const projects = workspace.projects.filter(p => p.userId === u.id);
-          return <div className="team-client-row" key={u.id}>
-            <div><strong><a className="text-link" href={'#/team/clients/' + encodeURIComponent(u.id)}>{u.name} →</a></strong><small>{u.email}</small><small>Last login · {loginDateLabel(u.lastLoginAt)}</small><small>{projects.length} project{projects.length === 1 ? '' : 's'}</small></div>
-            <div>{projects.map(p => <button className="text-link" key={p.id} onClick={() => { setSelected(p.id); setSection('projects'); }}>{p.name} →</button>)}</div>
-            <div className="actions"><button className="button secondary compact" disabled={busy} onClick={() => setEditingClient(editingClient === u.id ? '' : u.id)}>Edit client</button>
-              <button className="button danger compact" disabled={busy} onClick={() => void removeClient(u.id, u.name)}>Delete client</button></div>
-            {editingClient === u.id && <ClientEditor client={u} keyValue={keyValue} onCancel={() => setEditingClient('')}
-              onSaved={() => { setEditingClient(''); setNotice('Client updated.'); void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} />}
-          </div>;
-        })}
+        {!!matchingClients.length && <div className="client-table-wrap"><table className="client-table">
+          <thead><tr><th>Client</th><th>Last login</th><th>Project</th><th>Project actions</th><th>Client actions</th></tr></thead>
+          <tbody>{matchingClients.map(u => {
+            const projects = workspace.projects.filter(p => p.userId === u.id);
+            const rows = projects.length ? projects : [null];
+            return <React.Fragment key={u.id}>
+              {rows.map((p, index) => <tr key={p?.id ?? 'empty'} className="client-table-row">
+                {index === 0 && <><td rowSpan={rows.length}><a className="text-link" href={'#/team/clients/' + encodeURIComponent(u.id)}><strong>{u.name}</strong></a><small>{u.email}</small></td>
+                  <td rowSpan={rows.length}><small>{loginDateLabel(u.lastLoginAt)}</small></td></>}
+                <td>{p ? <button className="text-link" onClick={() => { setSelected(p.id); setSection('projects'); }}>{p.name} →</button> : <small>No projects</small>}
+                  {p && <small>{p.status} · {formatDate(p.target)}</small>}</td>
+                <td>{p && <div className="table-actions"><button className="button secondary compact" disabled={busy} onClick={() => setEditingProject(editingProject === p.id ? '' : p.id)}>Edit</button>
+                  <button className="button danger compact" disabled={busy} onClick={() => void removeProject(p.id, p.name)}>Delete</button></div>}</td>
+                {index === 0 && <td rowSpan={rows.length}><div className="table-actions">
+                  <button className="button secondary compact" disabled={busy} onClick={() => setEditingClient(editingClient === u.id ? '' : u.id)}>Edit client</button>
+                  <button className="button danger compact" disabled={busy} onClick={() => void removeClient(u.id, u.name)}>Delete client</button></div></td>}
+              </tr>)}
+              {(editingClient === u.id || projects.some(p => p.id === editingProject)) && <tr><td colSpan={5}>
+                {editingClient === u.id && <ClientEditor client={u} keyValue={keyValue} onCancel={() => setEditingClient('')}
+                  onSaved={() => { setEditingClient(''); setNotice('Client updated.'); void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} />}
+                {projects.filter(p => p.id === editingProject).map(p => <ProjectEditor key={p.id} project={p} keyValue={keyValue} onCancel={() => setEditingProject('')}
+                  onSaved={() => { setEditingProject(''); setNotice('Project updated.'); void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} />)}
+              </td></tr>}
+            </React.Fragment>;
+          })}</tbody>
+        </table></div>}
         {workspace.users.length > 0 && !matchingClients.length && <p className="muted">No matching clients.</p>}
       </section>}
       {section === 'create' && <CreateProject keyValue={keyValue} workspace={workspace} run={run} />}

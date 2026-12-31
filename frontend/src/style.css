@@ -208,6 +208,18 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .team-client-row .text-link { display: block; background: none; border: 0; padding: 4px 0; text-align: left; }
 .client-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; }
 .client-filters .field { flex: 1 1 150px; }
+.client-table-wrap { overflow-x: auto; margin-top: 16px; }
+.client-table { width: 100%; border-collapse: collapse; text-align: center; }
+.client-table th { background: #f0ece2; color: var(--muted); font-size: 12px; font-weight: 700; }
+.client-table th, .client-table td { padding: 13px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.client-table td { font-size: 14px; overflow-wrap: anywhere; }
+.client-table td small { display: block; margin-top: 4px; }
+.client-table td .text-link { border: 0; background: transparent; font-weight: 700; padding: 3px 0; }
+.table-actions { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px; }
+.client-table .conversion-form { margin: 0 auto; text-align: left; }
+@media (max-width: 760px) {
+  .client-table { min-width: 680px; }
+}
 .client-profile { display: grid; gap: 20px; }
 .profile-actions, .profile-identity, .profile-header, .profile-entry { display: flex; align-items: center; gap: 16px; }
 .profile-actions, .profile-header, .profile-entry { justify-content: space-between; }
