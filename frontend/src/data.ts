@@ -38,6 +38,8 @@ export interface Message {
   text: string;
   time: string;
   hasImage?: boolean;
+    pinned?: boolean;
+    editedAt?: string | null;
 }
 
 // Illustrative data for the first front-end release. No account data is included.

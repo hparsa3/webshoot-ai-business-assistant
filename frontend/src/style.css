@@ -127,6 +127,15 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .success-text { color: #316b4e; margin-bottom: 12px; }
 .success-panel p { margin: 8px 0; }
 .conversation, .conversation-search { width: 100%; max-width: 780px; }
+.conversation-row, .conversation-toggle { width: 100%; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.conversation-row { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; }
+.conversation-toggle { display: flex; justify-content: space-between; align-items: center; font-weight: 700; padding: 0 0 12px; }
+.message-controls { margin-top: 10px; display: grid; gap: 6px; }
+.message-controls .actions { gap: 6px; }
+.message-controls .button { min-height: 30px; padding: 5px 10px; font-size: 12px; }
+.conversation .message-controls form, .message-controls form { padding: 0; border: 0; }
+.message-pinned { color: #855a13; font-weight: 700; }
+.clear-conversation { margin-bottom: 12px; }
 .bubble { max-width: 80%; padding: 14px 16px; background: #f0ede4; border-radius: 10px; margin-bottom: 16px; }
 .bubble.mine { margin-left: auto; background: #e5eadf; }
 .bubble p { line-height: 1.55; margin: 5px 0; }

@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Icon } from './icons';
 import { ImageAttachment } from './ImageAttachment';
+import { ClearConversation, MessageControls, pinnedFirst } from './MessageControls';
+import type { MessageMutation } from './MessageControls';
 import { formatDate, serviceLabel, services, statuses } from './data';
 import type { FileStatus, Message, PortalFile, Project, Service, Status } from './data';
 import { submitInquiry, portalRequest, PortalError, uploadProjectFile, encodeMessageImage } from './api';
@@ -195,25 +197,42 @@ function FilePreview({ file, close }: { file: PortalFile; close: () => void }) {
     <div className="actions"><a className="button primary" href={'/portal-api/files/' + encodeURIComponent(file.id) + '/download'}><Icon name="download" size={16} /> Download file</a></div>
   </dialog>;
 }
-function Messages({ projects, messages, id, send }: { projects: Project[]; messages: Message[]; id?: string; send: (id: string, text: string, image?: string) => Promise<boolean> }) {
+function Messages({ projects, messages, id, send, mutate, sync, embedded = false }: {
+  projects: Project[]; messages: Message[]; id?: string; send: (id: string, text: string, image?: string) => Promise<boolean>;
+  mutate: MessageMutation; sync: () => Promise<void>; embedded?: boolean;
+}) {
   const [draft, setDraft] = useState('');
   const [image, setImage] = useState<File | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [expanded, setExpanded] = useState(true);
+  const [selected, setSelected] = useState('');
   const project = projects.find(p => p.id === id);
-  useEffect(() => { setDraft(''); setImage(null); setSearch(''); setError(''); }, [id]);
+  useEffect(() => { setDraft(''); setImage(null); setSearch(''); setError(''); setExpanded(true); }, [id]);
   const query = search.trim().toLowerCase();
   const searchField = <label className={'field' + (project ? ' conversation-search' : '')}>Search messages<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Project name or message text" /></label>;
   if (!project) return <><Heading eyebrow="Workspace" title="Messages" subtitle="Conversations with your project team." />{searchField}<div className="file-list">{projects.filter(p =>
     p.name.toLowerCase().includes(query) || messages.some(m => m.projectId === p.id && m.text.toLowerCase().includes(query))
   ).map(p => {
     const last = messages.filter(m => m.projectId === p.id).slice(-1)[0];
-    return <a className="file-row" key={p.id} href={'#/messages/' + p.id}><span className="square-icon"><Icon name="message" /></span><span className="file-info"><strong>{p.name}</strong><small>{last?.text ?? 'Start a conversation'}</small></span><Icon name="arrow" /></a>;
+    return <div key={p.id}><button className="file-row conversation-row" aria-expanded={selected === p.id} onClick={() => {
+      if (selected === p.id) setSelected('');
+      else { setSelected(p.id); void sync().catch(err => setError(err.message)); }
+    }}><span className="square-icon"><Icon name="message" /></span><span className="file-info"><strong>{p.name}</strong><small>{last?.text ?? 'Start a conversation'}</small></span><span>{selected === p.id ? '−' : '+'}</span></button>
+      {selected === p.id && <Messages projects={projects} messages={messages} id={p.id} send={send} mutate={mutate} sync={sync} embedded />}
+    </div>;
   })}</div></>;
-  return <><a className="back-link" href="#/messages"><Icon name="back" size={16} /> All conversations</a><Heading eyebrow="Messages" title={project.name} subtitle="Project conversation" />{searchField}
-    <section className="panel conversation">{messages.filter(m => m.projectId === project.id && (m.text.toLowerCase().includes(query) || m.author.toLowerCase().includes(query))).map(m => <div key={m.id} className={'bubble ' + (m.author === 'You' ? 'mine' : '')}><strong>{m.author}</strong><p>{m.text}</p>
-      {m.hasImage && <a href={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} target="_blank" rel="noreferrer"><img className="message-image" src={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} alt="Message attachment" /></a>}<small>{m.time}</small></div>)}
+  return <>{!embedded && <><a className="back-link" href="#/messages"><Icon name="back" size={16} /> All conversations</a><Heading eyebrow="Messages" title={project.name} subtitle="Project conversation" />{searchField}</>}
+    <section className="panel conversation">
+      <button className="conversation-toggle" aria-expanded={expanded} onClick={() => {
+        setExpanded(!expanded); if (!expanded) void sync().catch(err => setError(err.message));
+      }}>Project conversation <span>{expanded ? '−' : '+'}</span></button>
+      {expanded && <>
+      <ClearConversation projectId={project.id} mutate={mutate} />
+      {pinnedFirst(messages.filter(m => m.projectId === project.id && (m.text.toLowerCase().includes(query) || m.author.toLowerCase().includes(query)))).map(m => <div key={m.id} className={'bubble ' + (m.author === 'You' ? 'mine' : '')}><strong>{m.author}</strong><p>{m.text}</p>
+      {m.hasImage && <a href={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} target="_blank" rel="noreferrer"><img className="message-image" src={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} alt="Message attachment" /></a>}<small>{m.time}</small>
+      <MessageControls message={m} canEdit={m.author === 'You'} mutate={mutate} /></div>)}
       <form onSubmit={async e => {
         e.preventDefault(); if (sending || (!draft.trim() && !image)) return;
         setSending(true); setError('');
@@ -227,7 +246,7 @@ function Messages({ projects, messages, id, send }: { projects: Project[]; messa
       }}><label className="field">Your message<textarea value={draft} maxLength={2000} onChange={e => setDraft(e.target.value)} placeholder="Write a message…" /></label>
         <ImageAttachment image={image} onChange={file => { setImage(file); setError(''); }} />
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="button primary" disabled={sending || (!draft.trim() && !image)}>{sending ? 'Sending…' : 'Send message'} <Icon name="arrow" size={16} /></button></form>
+        <button className="button primary" disabled={sending || (!draft.trim() && !image)}>{sending ? 'Sending…' : 'Send message'} <Icon name="arrow" size={16} /></button></form></>}
     </section></>;
 }
 function RequestForm({ user }: { user: PortalUser }) {
@@ -376,6 +395,14 @@ function App() {
       return false;
     }
   }
+  async function syncMessages() {
+    const generation = authGeneration.current;
+    const data = await portalRequest<Workspace>('/workspace');
+    if (generation === authGeneration.current && !signingOut.current) setWorkspace(data);
+  }
+  const mutateMessages: MessageMutation = async (path, method, data) => {
+    await portalRequest(path, method, data); await syncMessages();
+  };
   async function upload(projectId: string, file: File, progress: (n: number) => void) {
     try {
       const saved = await uploadProjectFile(projectId, file, progress);
@@ -418,7 +445,7 @@ function App() {
   else if (page === 'project' && project) content = <ProjectDetail project={project} files={files} onPreview={setPreview} upload={upload} />;
   else if (page === 'reviews' || page === 'review' || page === 'payment') content = <TeaserReviews key={page + (id || '')} id={page === 'reviews' ? undefined : id} payment={page === 'payment'} />;
   else if (page === 'files') content = <Files files={files} onPreview={setPreview} />;
-  else if (page === 'messages') content = <Messages projects={projects} messages={messages} id={id} send={send} />;
+  else if (page === 'messages') content = <Messages projects={projects} messages={messages} id={id} send={send} mutate={mutateMessages} sync={syncMessages} />;
   else if (page === 'request') content = <RequestForm user={user} />;
   else if (page === 'account') content = <><Heading eyebrow="Workspace" title="Account" subtitle="Your client account details." /><section className="panel request-form"><h2>{user.name}</h2><p>{user.email}</p><div className="actions"><LinkButton to="request" icon="plus">Start a Project</LinkButton><button className="button secondary" disabled={logoutBusy} onClick={() => void logout()}>{logoutBusy ? 'Signing out…' : 'Sign out'}</button></div></section></>;
   else if (page === 'notifications') content = <><Heading eyebrow="Workspace" title="Notifications" subtitle="Recent messages from your project team." action={<button className="button secondary" onClick={() => void markRead()} disabled={!unreadCount || markingRead}>Mark all as read</button>} /><section className="panel">{notifications.map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId} onClick={() => { if (!readIds.has(m.id)) void markRead(m.id); }}><span className={'activity-dot ' + (readIds.has(m.id) ? 'read' : '')} /><span><strong>{projects.find(p => p.id === m.projectId)?.name}</strong><small>{m.text}</small><time>{m.time}</time></span></a>)}{!notifications.length && <p>No notifications yet.</p>}</section></>;

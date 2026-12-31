@@ -81,6 +81,13 @@ class TeamMessageRead(Base):
     read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class MessageMetadata(Base):
+    __tablename__ = "portal_message_metadata"
+    message_id: Mapped[str] = mapped_column(ForeignKey("portal_messages.id", ondelete="CASCADE"), primary_key=True)
+    pinned: Mapped[bool] = mapped_column(default=False, nullable=False)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class MessageImage(Base):
     __tablename__ = "portal_message_images"
     message_id: Mapped[str] = mapped_column(ForeignKey("portal_messages.id", ondelete="CASCADE"), primary_key=True)

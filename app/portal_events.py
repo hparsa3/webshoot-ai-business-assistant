@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from .portal_models import MessageRead, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser
+from .portal_models import MessageRead, MessageMetadata, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser
 from .portal_security import token_hash
 
 logger = logging.getLogger(__name__)
@@ -30,8 +30,9 @@ def snapshot(session_factory, token: str) -> tuple[str, str] | None:
         ids = [p.id for p in projects]
         updates = db.scalars(select(PortalUpdate.id).where(PortalUpdate.project_id.in_(ids))
                              .order_by(PortalUpdate.id)).all() if ids else []
-        messages = db.scalars(select(PortalMessage.id).where(PortalMessage.project_id.in_(ids))
-                              .order_by(PortalMessage.id)).all() if ids else []
+        messages = db.execute(select(PortalMessage.id, PortalMessage.text, MessageMetadata.pinned, MessageMetadata.edited_at)
+                              .outerjoin(MessageMetadata, MessageMetadata.message_id == PortalMessage.id)
+                              .where(PortalMessage.project_id.in_(ids)).order_by(PortalMessage.id)).all() if ids else []
         files = db.scalars(select(PortalAttachment.id).where(PortalAttachment.project_id.in_(ids))
                            .order_by(PortalAttachment.id)).all() if ids else []
         reads = db.scalars(select(MessageRead.message_id).where(MessageRead.user_id == session.user_id)

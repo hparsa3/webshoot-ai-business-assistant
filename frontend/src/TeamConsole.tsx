@@ -10,6 +10,8 @@ import { TeamTeasers } from './TeamTeasers';
 import { ProjectAssistant } from './ProjectAssistant';
 import { encodeMessageImage } from './api';
 import { ImageAttachment } from './ImageAttachment';
+import { ClearConversation, MessageControls, pinnedFirst } from './MessageControls';
+import type { MessageMutation } from './MessageControls';
 
 type Action = (operation: () => Promise<unknown>, message: string) => Promise<boolean>;
 const value = (data: FormData, key: string) => String(data.get(key) ?? '').trim();
@@ -39,10 +41,11 @@ function TeamStatus({ status }: { status: StaffProject['status'] }) {
   return <span className={'badge team-status-badge ' + tone}><span className="dot" />{status}</span>;
 }
 
-function TeamConversation({ messages, keyValue }: { messages: Message[]; keyValue: string }) {
-  return <div className="team-conversation">{messages.map(m => <div className="activity" key={m.id}>
-    <span><strong>{m.author}</strong><small>{m.text}</small>
-      {m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}<time>{m.time}</time></span>
+function TeamConversation({ messages, keyValue, mutate }: { messages: Message[]; keyValue: string; mutate?: MessageMutation }) {
+  return <div className="team-conversation">{pinnedFirst(messages).map(m => <div className="activity" key={m.id}>
+    <div><strong>{m.author}</strong><small>{m.text}</small>
+      {m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}<time>{m.time}</time>
+      {mutate && <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} mutate={mutate} />}</div>
   </div>)}</div>;
 }
 
@@ -119,7 +122,7 @@ function ClientTableRow({ client, projects, busy, onProject, onEditProject, onSt
   </tr>;
 }
 
-function TeamInbox({ workspace, keyValue, run }: { workspace: TeamWorkspace; keyValue: string; run: Action }) {
+function TeamInbox({ workspace, keyValue, run, refresh }: { workspace: TeamWorkspace; keyValue: string; run: Action; refresh: () => Promise<void> }) {
   const [selected, setSelected] = useState('');
   const [search, setSearch] = useState('');
   const read = new Set(workspace.teamReadMessageIds);
@@ -131,8 +134,13 @@ function TeamInbox({ workspace, keyValue, run }: { workspace: TeamWorkspace; key
     }).filter(p => [p.name, workspace.users.find(u => u.id === p.userId)?.name ?? '',
       workspace.users.find(u => u.id === p.userId)?.email ?? ''].join(' ').toLowerCase().includes(search.toLowerCase().trim()));
   const messages = workspace.messages.filter(m => m.projectId === selected);
+  const mutate: MessageMutation = async (path, method, data) => {
+    await teamRequest(keyValue, path, method, data); await refresh();
+  };
   async function open(id: string) {
+    if (selected === id) { setSelected(''); return; }
     setSelected(id);
+    try { await refresh(); } catch { /* The workspace will retry on the next poll. */ }
     const unread = workspace.messages.filter(m => m.projectId === id && m.author === 'You' && !read.has(m.id));
     if (unread.length) await run(() => Promise.all(unread.map(m => teamRequest(keyValue, '/messages/' + m.id + '/read', 'POST'))), 'Conversation marked as read.');
   }
@@ -141,20 +149,18 @@ function TeamInbox({ workspace, keyValue, run }: { workspace: TeamWorkspace; key
     {!threads.length && <p className="muted">No matching conversations.</p>}
     <div className="inbox-threads">{threads.map(p => {
       const unread = workspace.messages.filter(m => m.projectId === p.id && m.author === 'You' && !read.has(m.id)).length;
-      return <button key={p.id} className={'inbox-thread ' + (selected === p.id ? 'chosen' : '')} onClick={() => void open(p.id)}>
+      return <button key={p.id} aria-expanded={selected === p.id} className={'inbox-thread ' + (selected === p.id ? 'chosen' : '')} onClick={() => void open(p.id)}>
         <span><strong>{workspace.users.find(u => u.id === p.userId)?.name ?? 'Client'}</strong><small>{p.name}</small></span>
         {!!unread && <span className="unread-count">{unread} new</span>}
       </button>;
     })}</div>
     {project && <div className="inbox-detail"><h3>{project.name}</h3>
       {messages.some(m => m.author === 'You' && !read.has(m.id)) && <button className="button secondary compact" onClick={() => void open(project.id)}>Mark new messages as read</button>}
-      {messages.map(m => <div className="inbox-message" key={m.id}>
+      <ClearConversation projectId={project.id} mutate={mutate} />
+      {pinnedFirst(messages).map(m => <div className="inbox-message" key={m.id}>
         <div><strong>{m.author === 'You' ? 'Client' : m.author}</strong><small>{activityDate(m.time)}</small></div>
         <p>{m.text}</p>{m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}
-        <button className="table-action delete" disabled={false} onClick={() => {
-          if (window.confirm('Permanently delete this message? It will also disappear from the client portal.'))
-            void run(() => teamRequest(keyValue, '/messages/' + m.id, 'DELETE'), 'Message deleted.');
-        }}>Delete message</button>
+        <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} mutate={mutate} />
       </div>)}
       <TeamMessageComposer key={project.id} onSend={(text, image) => run(
         () => teamRequest(keyValue, '/projects/' + project.id + '/messages', 'POST', { text, image }), 'Message sent.')} />
@@ -366,7 +372,13 @@ function ClientProfile({ clientId, keyValue, onBack, onProject, onChanged }: {
         <label className="field">Project<select value={activeProjectId} onChange={e => setMessageProject(e.target.value)}>
           {detail.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select></label>
-        <TeamConversation messages={detail.messages.filter(m => m.projectId === activeProjectId)} keyValue={keyValue} />
+        {(() => {
+          const mutate: MessageMutation = async (path, method, data) => {
+            await teamRequest(keyValue, path, method, data); setRefresh(n => n + 1); onChanged();
+          };
+          return <><ClearConversation projectId={activeProjectId} mutate={mutate} />
+            <TeamConversation messages={detail.messages.filter(m => m.projectId === activeProjectId)} keyValue={keyValue} mutate={mutate} /></>;
+        })()}
         <TeamMessageComposer key={activeProjectId} onSend={async (text, image) => {
           await teamRequest(keyValue, '/projects/' + encodeURIComponent(activeProjectId) + '/messages', 'POST', { text, image });
           setNotice('Message sent.'); setRefresh(n => n + 1); onChanged(); return true;
@@ -530,7 +542,13 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
       <button className="button primary">Publish update</button>
     </form>
     <section className="panel team-form"><h2>Message client</h2>
-      <TeamConversation messages={messages.filter(m => m.projectId === project.id)} keyValue={keyValue} />
+      {(() => {
+        const mutate: MessageMutation = async (path, method, data) => {
+          if (!await run(() => teamRequest(keyValue, path, method, data), 'Conversation updated.')) throw new Error('Could not update conversation.');
+        };
+        return <><ClearConversation projectId={project.id} mutate={mutate} />
+          <TeamConversation messages={messages.filter(m => m.projectId === project.id)} keyValue={keyValue} mutate={mutate} /></>;
+      })()}
       <TeamMessageComposer onSend={message} />
     </section>
     <section className="panel team-form"><h2>Project files</h2>
@@ -577,6 +595,9 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
   async function signIn(key: string) {
     const data = await teamRequest<TeamWorkspace>(key, '/workspace');
     setKeyValue(key); setWorkspace(data);
+  }
+  async function refreshMessages() {
+    setWorkspace(await teamRequest<TeamWorkspace>(keyValue, '/workspace'));
   }
   const run: Action = async (operation, message) => {
     setBusy(true); setError(''); setNotice('');
@@ -630,7 +651,7 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
       {unreadCount > 0 && section !== 'messages' && <div className="inbox-alert" role="status">You have {unreadCount} new {unreadCount === 1 ? 'message' : 'messages'}. <button className="text-link" onClick={() => setSection('messages')}>Open messages →</button></div>}
       {busy && <p role="status">Saving…</p>}{notice && <p className="success-text" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
       {section === 'client' && <CreateClient keyValue={keyValue} run={run} />}
-      {section === 'messages' && <TeamInbox workspace={workspace} keyValue={keyValue} run={run} />}
+      {section === 'messages' && <TeamInbox workspace={workspace} keyValue={keyValue} run={run} refresh={refreshMessages} />}
       {section === 'clients' && <section className="panel team-project-list">
         <h2>Clients ({workspace.users.length})</h2>
         <details className="project-search" open={!!(clientSearch || loginYear || loginDate) || undefined}>

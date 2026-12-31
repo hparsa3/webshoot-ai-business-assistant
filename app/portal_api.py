@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from .database import get_db, SessionLocal
 from .models import InquiryRecord
 from .portal_events import event_stream, snapshot
-from .portal_models import MessageImage, MessageRead, TeamMessageRead, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser, ProjectBooking
+from .portal_models import MessageImage, MessageRead, TeamMessageRead, MessageMetadata, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser, ProjectBooking
 from .booking import booking_start, booking_zone_name, booking_data, lock_booking_schedule
 from .portal_security import hash_password, token_hash, verify_password
 from .project_status import change_project_status
@@ -129,9 +129,17 @@ def decode_message_image(encoded: str) -> tuple[str, bytes]:
     raise HTTPException(422, "Choose a JPG, JPEG or PNG image.")
 
 
-def message_data(message: PortalMessage, image_ids: set[str]) -> dict:
+def message_metadata(db: Session, messages: list) -> dict:
+    ids = [m.id for m in messages]
+    return {m.message_id: m for m in db.scalars(
+        select(MessageMetadata).where(MessageMetadata.message_id.in_(ids))).all()} if ids else {}
+
+
+def message_data(message: PortalMessage, image_ids: set[str], metadata: dict | None = None) -> dict:
+    meta = (metadata or {}).get(message.id)
     return {"id": message.id, "projectId": message.project_id, "author": message.author,
-            "text": message.text, "time": message.created_at.isoformat(), "hasImage": message.id in image_ids}
+            "text": message.text, "time": message.created_at.isoformat(), "hasImage": message.id in image_ids,
+            "pinned": bool(meta and meta.pinned), "editedAt": meta.edited_at.isoformat() if meta and meta.edited_at else None}
 
 
 def message_image_response(image: MessageImage | None) -> Response:
@@ -337,11 +345,12 @@ def workspace(user: PortalUser = Depends(current_user), db: Session = Depends(ge
         ).order_by(TeaserReview.created_at.desc(), TeaserReview.id.desc())).all()
         for review in reviews:
             prices.setdefault(review.project_id, {"amount": str(review.amount), "currency": review.currency})
+    metadata = message_metadata(db, messages)
     return {"user": user_data(user), "projects": [
                 {**project_data(p, db), "price": prices.get(p.id)} for p in projects],
             "readMessageIds": read_ids,
             "files": [attachment_data(f) for f in files],
-            "messages": [message_data(m, image_ids) for m in messages]}
+            "messages": [message_data(m, image_ids, metadata) for m in messages]}
 
 
 class MessageReadInput(BaseModel):
@@ -492,11 +501,12 @@ def staff_workspace(db: Session = Depends(get_db)):
     projects = db.scalars(select(PortalProject).order_by(PortalProject.name)).all()
     messages = db.scalars(select(PortalMessage).order_by(PortalMessage.created_at)).all()
     image_ids = set(db.scalars(select(MessageImage.message_id)).all())
+    metadata = message_metadata(db, messages)
     return {
         "users": [staff_user_data(user) for user in users],
         "projects": [{**project_data(project, db), "userId": project.user_id,
                       "createdAt": utc_timestamp(project.created_at)} for project in projects],
-        "messages": [message_data(m, image_ids) for m in messages],
+        "messages": [message_data(m, image_ids, metadata) for m in messages],
         "teamReadMessageIds": list(db.scalars(select(TeamMessageRead.message_id)).all()),
     }
 
@@ -517,11 +527,99 @@ def delete_team_message(message_id: str, db: Session = Depends(get_db)):
     message = db.scalar(select(PortalMessage).where(PortalMessage.id == message_id).with_for_update())
     if not message:
         raise HTTPException(404, "Message not found.")
-    for model in (MessageImage, MessageRead, TeamMessageRead):
+    for model in (MessageImage, MessageRead, TeamMessageRead, MessageMetadata):
         db.execute(delete(model).where(model.message_id == message_id))
     db.delete(message)
     db.commit()
     return {"status": "deleted"}
+
+
+class MessageEdit(BaseModel):
+    text: str = Field(max_length=2000)
+
+
+class MessagePin(BaseModel):
+    pinned: bool
+
+
+def get_message_for_update(message_id: str, db: Session, user_id: str | None = None):
+    query = select(PortalMessage).where(PortalMessage.id == message_id)
+    if user_id is not None:
+        query = query.join(PortalProject, PortalMessage.project_id == PortalProject.id).where(PortalProject.user_id == user_id)
+    message = db.scalar(query.with_for_update())
+    if not message:
+        raise HTTPException(404, "Message not found.")
+    return message
+
+
+def update_message_text(message: PortalMessage, data: MessageEdit, author: str, db: Session):
+    if message.author != author:
+        raise HTTPException(403, "You can only edit your own messages.")
+    text = data.text.strip()
+    if not text and not db.get(MessageImage, message.id):
+        raise HTTPException(422, "Enter a message or keep the attached image.")
+    message.text = text
+    meta = db.get(MessageMetadata, message.id)
+    if not meta:
+        meta = MessageMetadata(message_id=message.id)
+        db.add(meta)
+    meta.edited_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"status": "updated"}
+
+
+def pin_message(message: PortalMessage, data: MessagePin, db: Session):
+    meta = db.get(MessageMetadata, message.id)
+    if not meta:
+        meta = MessageMetadata(message_id=message.id)
+        db.add(meta)
+    meta.pinned = data.pinned
+    db.commit()
+    return {"status": "saved"}
+
+
+def clear_project_messages(project_id: str, db: Session):
+    ids = select(PortalMessage.id).where(PortalMessage.project_id == project_id)
+    for model in (MessageImage, MessageRead, TeamMessageRead, MessageMetadata):
+        db.execute(delete(model).where(model.message_id.in_(ids)))
+    db.execute(delete(PortalMessage).where(PortalMessage.project_id == project_id))
+    db.commit()
+    return {"status": "cleared"}
+
+
+@router.patch("/messages/{message_id}", dependencies=[Depends(mutation_guard)])
+def client_edit_message(message_id: str, data: MessageEdit, user: PortalUser = Depends(current_user),
+                        db: Session = Depends(get_db)):
+    return update_message_text(get_message_for_update(message_id, db, user.id), data, "You", db)
+
+
+@router.patch("/messages/{message_id}/pin", dependencies=[Depends(mutation_guard)])
+def client_pin_message(message_id: str, data: MessagePin, user: PortalUser = Depends(current_user),
+                       db: Session = Depends(get_db)):
+    return pin_message(get_message_for_update(message_id, db, user.id), data, db)
+
+
+@router.delete("/projects/{project_id}/messages", dependencies=[Depends(mutation_guard)])
+def client_clear_messages(project_id: str, user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    owned_project(project_id, user, db)
+    return clear_project_messages(project_id, db)
+
+
+@staff.patch("/messages/{message_id}")
+def staff_edit_message(message_id: str, data: MessageEdit, db: Session = Depends(get_db)):
+    return update_message_text(get_message_for_update(message_id, db), data, "Webshoot Inc.", db)
+
+
+@staff.patch("/messages/{message_id}/pin")
+def staff_pin_message(message_id: str, data: MessagePin, db: Session = Depends(get_db)):
+    return pin_message(get_message_for_update(message_id, db), data, db)
+
+
+@staff.delete("/projects/{project_id}/messages")
+def staff_clear_messages(project_id: str, db: Session = Depends(get_db)):
+    if not db.get(PortalProject, project_id):
+        raise HTTPException(404, "Project not found.")
+    return clear_project_messages(project_id, db)
 
 
 @staff.get("/clients/{client_id}")
@@ -539,10 +637,11 @@ def staff_client_detail(client_id: str, db: Session = Depends(get_db)):
                           .order_by(PortalMessage.created_at)).all() if project_ids else []
     image_ids = set(db.scalars(select(MessageImage.message_id).where(
         MessageImage.message_id.in_([m.id for m in messages]))).all()) if messages else set()
+    metadata = message_metadata(db, messages)
     return {
         "client": staff_user_data(user),
         "projects": [{**project_data(p, db), "userId": user.id, "createdAt": utc_timestamp(p.created_at)} for p in projects],
-        "messages": [message_data(m, image_ids) for m in messages],
+        "messages": [message_data(m, image_ids, metadata) for m in messages],
         "inquiries": [{"id": i.id, "service": i.service_type, "message": i.message,
                        "eventDate": i.event_date.isoformat() if i.event_date else None,
                        "bookingDate": i.booking_date.isoformat() if i.booking_date else None,
