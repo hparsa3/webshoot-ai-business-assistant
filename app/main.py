@@ -177,6 +177,9 @@ async def portal_cache_control(request, call_next):
     response = await call_next(request)
     if request.url.path.startswith(("/portal-api/", "/portal-admin/")):
         response.headers["Cache-Control"] = "no-store"
+    elif request.url.path in ("/portal", "/portal/", "/portal/index.html"):
+        # Always revalidate the entry point so it references the latest hashed assets.
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 

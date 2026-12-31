@@ -178,6 +178,11 @@ class PortalTests(unittest.TestCase):
         with self.sessions() as db:
             self.assertIsNone(db.get(MessageImage, message["id"]))
 
+    def test_portal_entry_is_not_cached(self):
+        response = self.client.get("/portal/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers.get("cache-control"), "no-store")
+
     def test_staff_can_send_private_image_with_text(self):
         png = b"\x89PNG\r\n\x1a\n" + b"test image"
         payload = {"text": "Team reference", "image": base64.b64encode(png).decode()}
