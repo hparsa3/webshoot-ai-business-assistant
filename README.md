@@ -137,6 +137,8 @@ For hosted PostgreSQL providers that supply a connection URL, set the `DATABASE_
 
 ## AI reply drafts
 
+The team project workspace also includes an [AI feedback assistant](docs/ai-feedback-assistant.md) for summarizing recent project feedback and preparing a reply for human review. Generating a summary sends the selected text to OpenAI and may incur usage charges.
+
 Set `OPENAI_API_KEY` and `ADMIN_API_KEY` in the local `.env` file. The `OPENAI_MODEL` setting defaults to `gpt-6-luna`. After submitting an inquiry, an authorized team member can copy its ID from the response and call `POST /inquiries/{inquiry_id}/draft-reply` with the `X-Admin-Key` header. The API returns and saves a draft in the customer's language; it does not send the draft. Each call to this endpoint uses the configured OpenAI API account and may incur API usage charges. Saved drafts appear in the protected `GET /inquiries` route.
 
 ## Customer inquiry page

@@ -195,6 +195,9 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .project-search { margin: 12px 0; }
 .project-search summary { cursor: pointer; color: var(--ink); font-weight: 600; padding: 10px 0; }
 .project-search .client-filters { margin-top: 8px; }
+.assistant-result { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; overflow-wrap: anywhere; }
+.assistant-result h3 { margin-top: 14px; }
+.assistant-result p, .assistant-result li { white-space: pre-wrap; }
 @media (max-width: 600px) {
   .project-list-entry { flex-wrap: wrap; gap: 0 8px; padding-bottom: 8px; }
   .project-list-entry .team-project-row { flex-basis: 100%; }

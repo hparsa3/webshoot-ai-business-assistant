@@ -7,6 +7,7 @@ import { teamDownload, teamRequest } from './team-api';
 import type { ClientDetail, StaffProject, TeamWorkspace } from './team-api';
 import { useBookingZone } from './booking';
 import { TeamTeasers } from './TeamTeasers';
+import { ProjectAssistant } from './ProjectAssistant';
 
 type Action = (operation: () => Promise<unknown>, message: string) => Promise<boolean>;
 const value = (data: FormData, key: string) => String(data.get(key) ?? '').trim();
@@ -235,6 +236,7 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
   }
   return <div className="team-manager">
     <TeamTeasers key={project.id} projectId={project.id} keyValue={keyValue} />
+    <ProjectAssistant key={'assistant-' + project.id} projectId={project.id} keyValue={keyValue} />
     <section className="panel team-form"><h2>Booking approval</h2>
       {project.booking ? <><p className="muted">Reserved · {project.booking.date} at {project.booking.time} · {project.booking.timeZone}</p>
         <button className="button secondary" onClick={() => {

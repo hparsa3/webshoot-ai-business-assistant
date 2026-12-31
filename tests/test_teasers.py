@@ -6,6 +6,7 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -199,6 +200,35 @@ class TeaserTests(unittest.TestCase):
             for model in (TeaserReview, TeaserChunk, TeaserDriveSource, PortalMessage, PortalUpdate,
                           PortalAttachment, ProjectBooking):
                 self.assertEqual(db.query(model).count(), 0)
+
+    def test_ai_feedback_summary_is_staff_only_and_project_scoped(self):
+        from app.project_assistant import FeedbackSummary
+        self.seed()
+        with self.sessions() as db:
+            db.add_all([PortalMessage(project_id="pa", author="You", text="Shorten the intro."),
+                        PortalMessage(project_id="pb", author="You", text="Other private project.")])
+            db.get(TeaserReview, "r").feedback = "Adjust the color."
+            db.commit()
+        path = "/portal-admin/projects/pa/assistant/feedback-summary"
+        self.assertEqual(self.client.post(path).status_code, 401)
+        with patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+            self.assertEqual(self.client.post(path, headers=self.admin).status_code, 503)
+        summary = FeedbackSummary(summary="Shorten intro and adjust color.", action_items=["Shorten intro"],
+                                  questions=[], draft_reply="We received your feedback.")
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}), patch("openai.OpenAI") as provider:
+            provider.return_value.responses.parse.return_value = SimpleNamespace(output_parsed=summary)
+            response = self.client.post(path, headers=self.admin)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["summary"], summary.summary)
+            args = provider.return_value.responses.parse.call_args.kwargs
+            self.assertFalse(args["store"])
+            payload = str(args["input"])
+            self.assertIn("Shorten the intro.", payload)
+            self.assertIn("Adjust the color.", payload)
+            self.assertNotIn("Other private project.", payload)
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}), patch("openai.OpenAI") as provider:
+            provider.return_value.responses.parse.return_value = SimpleNamespace(output_parsed=None)
+            self.assertEqual(self.client.post(path, headers=self.admin).status_code, 502)
 
 
 if __name__ == "__main__":
