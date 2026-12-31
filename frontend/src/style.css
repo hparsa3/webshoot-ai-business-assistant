@@ -221,9 +221,11 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .table-action:hover { border-color: #a69a7e; background: #f3efe5; }
 .table-action.delete { color: #a32c29; border-color: #e1c6c2; }
 .table-action.delete:hover { background: #f9e8e5; border-color: #c38d86; }
-.team-edit-dialog { width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--white); color: var(--ink); box-shadow: 0 18px 65px #0003; }
-.team-edit-dialog::backdrop { background: #191a1880; }
-.team-edit-dialog .conversion-form { width: 100%; max-width: none; margin: 0; border: 0; box-shadow: none; }
+.team-edit-panel { margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); overflow: hidden; }
+.team-edit-toggle { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; border: 0; background: #f0ece2; color: var(--ink); font-weight: 700; text-align: left; }
+.team-edit-toggle:hover { background: #e9e3d6; }
+.team-edit-toggle span:last-child { font-size: 20px; line-height: 1; }
+.team-edit-panel .conversion-form { width: 100%; max-width: none; margin: 0; border: 0; box-shadow: none; }
 .client-table .conversion-form { margin: 0 auto; text-align: left; }
 @media (max-width: 760px) {
   .client-table { min-width: 680px; }

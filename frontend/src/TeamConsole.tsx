@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Icon } from './icons';
 import { services, statuses, formatDate, serviceLabel } from './data';
 import type { Service } from './data';
@@ -42,16 +42,13 @@ function TableAction({ kind, label, onClick, disabled }: {
   </button>;
 }
 
-function EditDialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    return () => { if (dialog?.open) dialog.close(); };
-  }, []);
-  return <dialog ref={ref} className="team-edit-dialog" aria-label={title} onCancel={e => { e.preventDefault(); onClose(); }}>
+function EditPanel({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return <section className="team-edit-panel">
+    <button type="button" className="team-edit-toggle" aria-expanded="true" onClick={onClose}>
+      <span>{title}</span><span aria-hidden="true">−</span>
+    </button>
     {children}
-  </dialog>;
+  </section>;
 }
 
 function ProjectEditor({ project, keyValue, onSaved, onCancel }: {
@@ -473,19 +470,19 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
                   <td rowSpan={rows.length}><small>{loginDateLabel(u.lastLoginAt)}</small></td></>}
                 <td>{p ? <button className="text-link" onClick={() => { setSelected(p.id); setSection('projects'); }}>{p.name} →</button> : <small>No projects</small>}
                   {p && <small>{p.status} · {formatDate(p.target)}</small>}</td>
-                <td>{p && <div className="table-actions"><TableAction kind="edit" label="Edit" disabled={busy} onClick={() => setEditingProject(p.id)} />
+                  <td>{p && <div className="table-actions"><TableAction kind="edit" label="Edit" disabled={busy} onClick={() => { setEditingClient(''); setEditingProject(current => current === p.id ? '' : p.id); }} />
                   <TableAction kind="delete" label="Delete" disabled={busy} onClick={() => void removeProject(p.id, p.name)} /></div>}</td>
                 {index === 0 && <td rowSpan={rows.length}><div className="table-actions">
-                  <TableAction kind="edit" label="Edit client" disabled={busy} onClick={() => setEditingClient(u.id)} />
+                  <TableAction kind="edit" label="Edit client" disabled={busy} onClick={() => { setEditingProject(''); setEditingClient(current => current === u.id ? '' : u.id); }} />
                   <TableAction kind="delete" label="Delete client" disabled={busy} onClick={() => void removeClient(u.id, u.name)} /></div></td>}
               </tr>)}
             </React.Fragment>;
           })}</tbody>
         </table></div>}
-        {workspace.users.filter(u => u.id === editingClient).map(u => <EditDialog key={u.id} title="Edit client" onClose={() => setEditingClient('')}>
+        {workspace.users.filter(u => u.id === editingClient).map(u => <EditPanel key={u.id} title={'Edit client · ' + u.name} onClose={() => setEditingClient('')}>
           <ClientEditor client={u} keyValue={keyValue} onCancel={() => setEditingClient('')}
             onSaved={() => { setEditingClient(''); setNotice('Client updated.'); void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} />
-        </EditDialog>)}
+        </EditPanel>)}
         {workspace.users.length > 0 && !matchingClients.length && <p className="muted">No matching clients.</p>}
       </section>}
       {section === 'create' && <CreateProject keyValue={keyValue} workspace={workspace} run={run} />}
@@ -511,7 +508,7 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
             onClick={() => setSelected(current => current === p.id ? "" : p.id)}>
             <span><strong>{p.name}</strong><small>{workspace.users.find(u => u.id === p.userId)?.name} · {p.status}</small></span><span>{formatDate(p.target)} <span aria-hidden="true">{selected === p.id ? "−" : "+"}</span></span>
           </button><div className="table-actions">
-            <TableAction kind="edit" label="Edit" disabled={busy} onClick={() => setEditingProject(p.id)} />
+              <TableAction kind="edit" label="Edit" disabled={busy} onClick={() => setEditingProject(current => current === p.id ? '' : p.id)} />
             <TableAction kind="delete" label="Delete" disabled={busy} onClick={() => void removeProject(p.id, p.name)} />
           </div></div>)}
         </section>
@@ -520,10 +517,10 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
           <ProjectManager key={project.id} project={project} keyValue={keyValue} run={run} messages={workspace.messages} />
         </div>}
       </>}
-      {workspace.projects.filter(p => p.id === editingProject).map(p => <EditDialog key={p.id} title="Edit project" onClose={() => setEditingProject('')}>
+      {workspace.projects.filter(p => p.id === editingProject).map(p => <EditPanel key={p.id} title={'Edit project · ' + p.name} onClose={() => setEditingProject('')}>
         <ProjectEditor project={p} keyValue={keyValue} onCancel={() => setEditingProject('')}
           onSaved={() => { setEditingProject(''); setNotice('Project updated.'); void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} />
-      </EditDialog>)}
+      </EditPanel>)}
       </>}
     </main>
   </div>;
