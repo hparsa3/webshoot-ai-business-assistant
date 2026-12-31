@@ -195,6 +195,8 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .project-search { margin: 12px 0; }
 .project-search summary { cursor: pointer; color: var(--ink); font-weight: 600; padding: 10px 0; }
 .project-search .client-filters { margin-top: 8px; }
+.project-search .client-filters .field { margin-bottom: 0; min-width: 0; }
+.project-search .client-filters > .button { min-height: 42px; }
 .assistant-result { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; overflow-wrap: anywhere; }
 .assistant-result h3 { margin-top: 14px; }
 .assistant-result p, .assistant-result li { white-space: pre-wrap; }
@@ -210,6 +212,7 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .client-filters .field { flex: 1 1 150px; }
 .client-project-list { display: grid; gap: 12px; }
 .client-project-row { display: grid; grid-template-columns: minmax(130px, 2fr) minmax(115px, 1fr) minmax(100px, 1fr) minmax(80px, 1fr) auto; align-items: center; gap: 14px; }
+.client-project-row > .badge { justify-self: start; align-self: center; width: fit-content; }
 .client-project-name, .project-meta { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .client-project-name { color: var(--ink); }
 .client-project-name:hover strong { text-decoration: underline; }
