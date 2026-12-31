@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -17,7 +17,7 @@ from .mail import send_mail
 from .media_chunks import CHUNK_SIZE, add_chunk, has_chunks, read_chunks
 from .portal_api import current_user, mutation_guard, utc_timestamp
 from .portal_models import PortalMessage, PortalProject, PortalUpdate, PortalUser
-from .teaser_media import make_preview
+from .teaser_media import wake_previews
 from .teaser_models import TeaserReview
 
 router = APIRouter(prefix="/portal-api", tags=["teaser review"])
@@ -74,7 +74,7 @@ def list_staff(project_id: str, db: Session = Depends(get_db)):
 
 
 @staff.post("/projects/{project_id}/teasers")
-async def upload(project_id: str, request: Request, tasks: BackgroundTasks,
+async def upload(project_id: str, request: Request,
                  title: str = Query(min_length=1, max_length=150),
                  amount: Decimal = Query(gt=0, max_digits=12, decimal_places=2),
                  currency: str = Query(min_length=3, max_length=3),
@@ -113,18 +113,18 @@ async def upload(project_id: str, request: Request, tasks: BackgroundTasks,
     r.original_size = size
     db.commit()
     db.refresh(r)
-    tasks.add_task(make_preview, r.id)
+    wake_previews()
     return review_data(r, db)
 
 
 @staff.post("/teasers/{review_id}/retry")
-def retry(review_id: str, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def retry(review_id: str, db: Session = Depends(get_db)):
     r = staff_review(db, review_id, True)
     if r.status not in ("failed", "processing"):
         raise HTTPException(409, "Only failed or interrupted previews can be retried.")
     r.status = "processing"
     db.commit()
-    tasks.add_task(make_preview, r.id)
+    wake_previews()
     return review_data(r, db)
 
 

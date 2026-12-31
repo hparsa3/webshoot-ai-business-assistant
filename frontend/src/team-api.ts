@@ -21,7 +21,7 @@ export async function teamRequest<T>(key: string, path: string, method = 'GET', 
     });
   } catch { throw new Error('Unable to connect. Please retry.'); }
   const body = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : 'The request could not be completed.');
+  if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `The request could not be completed (HTTP ${response.status}).`);
   return body as T;
 }
 

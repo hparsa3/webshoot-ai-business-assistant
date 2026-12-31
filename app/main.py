@@ -25,7 +25,7 @@ from .portal_models import ProjectBooking
 from .booking import booking_start, booking_zone_name, lock_booking_schedule
 from .portal_api import router as portal_router, staff as portal_staff
 from .teaser_api import router as teaser_router, staff as teaser_staff
-from .teaser_media import preview_recovery_loop
+from .teaser_media import preview_recovery_loop, wake_previews
 from .account_api import router as account_router, staff as account_staff
 
 
@@ -123,6 +123,7 @@ async def lifespan(_: FastAPI):
         yield
     finally:
         stop_recovery.set()
+        wake_previews()
 
 app = FastAPI(
     title="Webshoot Inc. AI Business Assistant",

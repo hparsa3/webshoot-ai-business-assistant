@@ -109,7 +109,7 @@ class TeaserTests(unittest.TestCase):
             self.assertIn("Please shorten", db.query(PortalMessage).one().text)
         path = "/portal-admin/projects/pa/teasers?title=New&amount=25&currency=USD"
         self.assertEqual(self.client.post(path, headers=self.admin, content=b"invalid video").status_code, 415)
-        with patch("app.teaser_api.make_preview") as process:
+        with patch("app.teaser_api.wake_previews") as process:
             response = self.client.post(path, headers=self.admin, content=b"0000ftypisomtest")
             self.assertEqual(response.status_code, 200)
             process.assert_called_once()
@@ -118,7 +118,7 @@ class TeaserTests(unittest.TestCase):
     def test_chunked_upload_preview_and_download(self):
         video = b"0000ftypisom" + b"x" * (CHUNK_SIZE + 100)
         path = "/portal-admin/projects/pa/teasers?title=Large&amount=25&currency=USD"
-        with patch("app.teaser_api.make_preview"):
+        with patch("app.teaser_api.wake_previews"):
             result = self.client.post(path, headers=self.admin, content=video)
         self.assertEqual(result.status_code, 200)
         review_id = result.json()["id"]
@@ -134,6 +134,17 @@ class TeaserTests(unittest.TestCase):
         preview = self.client.get(f"/portal-api/teasers/{review_id}/preview", headers={"Range": f"bytes={CHUNK_SIZE-2}-"})
         self.assertEqual((preview.status_code, preview.content), (206, b"pptail"))
         self.assertEqual(self.client.get(f"/portal-api/teasers/{review_id}/download").content, video)
+
+    def test_retry_queues_without_processing_in_request(self):
+        self.seed()
+        with self.sessions() as db:
+            db.get(TeaserReview, "r").status = "failed"
+            db.commit()
+        with patch("app.teaser_api.wake_previews") as wake:
+            response = self.client.post("/portal-admin/teasers/r/retry", headers=self.admin)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "processing")
+        wake.assert_called_once_with()
 
 
 if __name__ == "__main__":

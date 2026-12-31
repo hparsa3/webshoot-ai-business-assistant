@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 LOGO = Path(__file__).resolve().parent / "static/images/webshoot-inc-logo.png"
 _active = set()
 _active_lock = threading.Lock()
+_preview_wakeup = threading.Event()
 
 
 @contextmanager
@@ -62,8 +63,14 @@ def recover_previews() -> None:
 
 def preview_recovery_loop(stop: threading.Event) -> None:
     while not stop.is_set():
+        _preview_wakeup.clear()
         recover_previews()
-        stop.wait(60)
+        if not stop.is_set():
+            _preview_wakeup.wait(60)
+
+
+def wake_previews() -> None:
+    _preview_wakeup.set()
 
 
 def _make_preview(review_id: str) -> None:
@@ -88,7 +95,7 @@ def _make_preview(review_id: str) -> None:
                        "[1:v]scale=160:-1,format=rgba,colorchannelmixer=aa=0.55[mark];"
                        "[base][mark]overlay=(W-w)/2:(H-h)/2:shortest=1[out]")
             subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-y",
-                            "-i", str(source), "-loop", "1", "-i", str(LOGO), "-filter_complex_threads", "1",
+                            "-threads", "1", "-i", str(source), "-loop", "1", "-i", str(LOGO), "-filter_complex_threads", "1",
                             "-filter_complex", filters, "-map", "[out]", "-map", "0:a?", "-c:v", "libx264",
                             "-preset", "veryfast", "-crf", "26", "-threads", "2", "-c:a", "aac",
                             "-movflags", "+faststart", str(output)], check=True,
