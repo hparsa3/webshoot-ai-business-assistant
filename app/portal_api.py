@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from .database import get_db, SessionLocal
 from .models import InquiryRecord
 from .portal_events import event_stream, snapshot
-from .portal_models import PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser, ProjectBooking
+from .portal_models import MessageRead, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser, ProjectBooking
 from .booking import booking_start, booking_zone_name, booking_data, lock_booking_schedule
 from .portal_security import hash_password, token_hash, verify_password
 
@@ -289,10 +289,34 @@ def workspace(user: PortalUser = Depends(current_user), db: Session = Depends(ge
                           .order_by(PortalMessage.created_at)).all() if ids else []
     files = db.scalars(select(PortalAttachment).where(PortalAttachment.project_id.in_(ids))
                        .order_by(PortalAttachment.created_at.desc())).all() if ids else []
+    read_ids = db.scalars(select(MessageRead.message_id).where(MessageRead.user_id == user.id)).all()
     return {"user": user_data(user), "projects": [project_data(p, db) for p in projects],
+            "readMessageIds": read_ids,
             "files": [attachment_data(f) for f in files],
             "messages": [{"id": m.id, "projectId": m.project_id, "author": m.author,
                           "text": m.text, "time": m.created_at.isoformat()} for m in messages]}
+
+
+class MessageReadInput(BaseModel):
+    message_id: str | None = Field(default=None, max_length=36)
+
+
+@router.post("/notifications/read", dependencies=[Depends(mutation_guard)])
+def mark_notifications_read(data: MessageReadInput, user: PortalUser = Depends(current_user),
+                            db: Session = Depends(get_db)):
+    # Serialize read receipts for this account across concurrent requests.
+    db.scalar(select(PortalUser).where(PortalUser.id == user.id).with_for_update())
+    query = select(PortalMessage.id).join(PortalProject, PortalMessage.project_id == PortalProject.id).where(
+        PortalProject.user_id == user.id, PortalMessage.author == "Webshoot Inc.")
+    if data.message_id:
+        query = query.where(PortalMessage.id == data.message_id)
+    ids = db.scalars(query).all()
+    if data.message_id and not ids:
+        raise HTTPException(404, "Notification not found.")
+    existing = set(db.scalars(select(MessageRead.message_id).where(MessageRead.user_id == user.id)).all())
+    db.add_all(MessageRead(user_id=user.id, message_id=mid) for mid in ids if mid not in existing)
+    db.commit()
+    return {"readMessageIds": list(existing.union(ids))}
 
 
 @router.post("/projects/{project_id}/files", status_code=201, dependencies=[Depends(mutation_guard)],

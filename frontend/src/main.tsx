@@ -215,7 +215,7 @@ function App() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [read, setRead] = useState(false);
+  const [markingRead, setMarkingRead] = useState(false);
   const [preview, setPreview] = useState<PortalFile | null>(null);
   const [notice, setNotice] = useState('');
   const [live, setLive] = useState<'connecting' | 'live' | 'reconnecting'>('connecting');
@@ -317,6 +317,17 @@ function App() {
   if (!workspace && error) return <main className="login-page"><div className="panel"><p role="alert" className="error">{error}</p><button className="button primary" onClick={refresh}>Retry</button></div></main>;
   if (!workspace) return <LoginScreen onLogin={refresh} />;
   const { user, projects, messages, files } = workspace;
+  const readIds = new Set(workspace.readMessageIds ?? []);
+  const notifications = messages.filter(m => m.author === 'Webshoot Inc.').slice().reverse();
+  const unreadCount = notifications.filter(m => !readIds.has(m.id)).length;
+  async function markRead(messageId?: string) {
+    setMarkingRead(true);
+    try {
+      const result = await portalRequest<{ readMessageIds: string[] }>('/notifications/read', 'POST', { message_id: messageId ?? null });
+      setWorkspace(old => old ? { ...old, readMessageIds: [...new Set([...(old.readMessageIds ?? []), ...result.readMessageIds])] } : old);
+    } catch (err) { setNotice(err instanceof Error ? err.message : 'Could not mark notifications as read.'); }
+    finally { setMarkingRead(false); }
+  }
   const [page, id] = path.split('/');
   const project = projects.find(p => p.id === id);
   const initials = user.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
@@ -329,7 +340,7 @@ function App() {
   else if (page === 'messages') content = <Messages projects={projects} messages={messages} id={id} send={send} />;
   else if (page === 'request') content = <RequestForm user={user} />;
   else if (page === 'account') content = <><Heading eyebrow="Workspace" title="Account" subtitle="Your client account details." /><section className="panel request-form"><h2>{user.name}</h2><p>{user.email}</p><div className="actions"><LinkButton to="request" icon="plus">Start a Project</LinkButton><button className="button secondary" disabled={logoutBusy} onClick={() => void logout()}>{logoutBusy ? 'Signing out…' : 'Sign out'}</button></div></section></>;
-  else if (page === 'notifications') content = <><Heading eyebrow="Workspace" title="Notifications" subtitle="Recent messages from your project team." action={<button className="button secondary" onClick={() => setRead(true)} disabled={read}>Mark as read</button>} /><section className="panel">{messages.filter(m => m.author === 'Webshoot Inc.').map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId}><span className={'activity-dot ' + (read ? 'read' : '')} /><span><strong>{projects.find(p => p.id === m.projectId)?.name}</strong><small>{m.text}</small><time>{m.time}</time></span></a>)}{!messages.length && <p>No notifications yet.</p>}</section></>;
+  else if (page === 'notifications') content = <><Heading eyebrow="Workspace" title="Notifications" subtitle="Recent messages from your project team." action={<button className="button secondary" onClick={() => void markRead()} disabled={!unreadCount || markingRead}>Mark all as read</button>} /><section className="panel">{notifications.map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId} onClick={() => { if (!readIds.has(m.id)) void markRead(m.id); }}><span className={'activity-dot ' + (readIds.has(m.id) ? 'read' : '')} /><span><strong>{projects.find(p => p.id === m.projectId)?.name}</strong><small>{m.text}</small><time>{m.time}</time></span></a>)}{!notifications.length && <p>No notifications yet.</p>}</section></>;
   else content = <Empty title="Page not found" text="Choose a section from the navigation." />;
   return <div className="app-shell">
     <aside className={'sidebar ' + (menu ? 'open' : '')}>

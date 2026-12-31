@@ -54,7 +54,7 @@ The server runs at `http://127.0.0.1:8000` by default.
 
 Open `http://127.0.0.1:8000/portal/` while the FastAPI server is running. The existing inquiry page remains at `/`.
 
-The responsive React and TypeScript portal includes sign-in, an overview, project status filters, project details and milestones, messages, private file uploads and downloads, and a service-specific request form. The request form saves inquiries through `POST /inquiries`. Client projects, updates, messages and file contents are stored in PostgreSQL and scoped to the signed-in client. File review is not connected yet. Notification read state is temporary.
+The responsive React and TypeScript portal includes sign-in, an overview, project status filters, project details and milestones, messages, private file uploads and downloads, and a service-specific request form. The request form saves inquiries through `POST /inquiries`. Client projects, updates, messages and file contents are stored in PostgreSQL and scoped to the signed-in client. Notifications for team messages can be marked individually by opening them or all at once. Read receipts are stored per client in the database.
 
 ### Client access and staff setup
 

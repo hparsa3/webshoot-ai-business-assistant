@@ -1,7 +1,7 @@
 import type { Message, PortalFile, Project, Service } from './data';
 
 export interface PortalUser { id: string; name: string; email: string }
-export interface Workspace { user: PortalUser; projects: Project[]; messages: Message[]; files: PortalFile[] }
+export interface Workspace { user: PortalUser; projects: Project[]; messages: Message[]; files: PortalFile[]; readMessageIds: string[] }
 
 export function uploadProjectFile(projectId: string, file: File, progress: (value: number) => void): Promise<PortalFile> {
   return new Promise((resolve, reject) => {

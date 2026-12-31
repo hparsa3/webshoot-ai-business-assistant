@@ -68,6 +68,13 @@ class PortalMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class MessageRead(Base):
+    __tablename__ = "portal_message_reads"
+    user_id: Mapped[str] = mapped_column(ForeignKey("portal_users.id", ondelete="CASCADE"), primary_key=True)
+    message_id: Mapped[str] = mapped_column(ForeignKey("portal_messages.id", ondelete="CASCADE"), primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class PortalAttachment(Base):
     __tablename__ = "portal_attachments"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

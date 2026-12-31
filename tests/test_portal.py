@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app, ensure_portal_login_column, ensure_portal_project_date_column, ensure_portal_inquiry_link
 from app.models import InquiryRecord
-from app.portal_models import PortalProject, PortalSession, PortalUser
+from app.portal_models import PortalMessage, PortalProject, PortalSession, PortalUser
 from app.portal_security import hash_password, token_hash
 from app.portal_events import event_stream, snapshot
 
@@ -85,6 +85,27 @@ class PortalTests(unittest.TestCase):
         self.client.close()
         app.dependency_overrides.pop(get_db, None)
         self.engine.dispose()
+
+    def test_notification_read_receipts_are_scoped_and_persistent(self):
+        with self.sessions() as db:
+            db.add_all([
+                PortalMessage(id="ma", project_id="pa", author="Webshoot Inc.", text="A update"),
+                PortalMessage(id="mb", project_id="pb", author="Webshoot Inc.", text="B update"),
+            ])
+            db.commit()
+        self.client.post("/portal-api/login", headers=self.headers, json={
+            "email": "a@example.com", "password": "test-password-123"
+        })
+        self.assertEqual(self.client.post("/portal-api/notifications/read", json={}).status_code, 403)
+        self.assertEqual(self.client.post("/portal-api/notifications/read", headers=self.headers,
+                                          json={"message_id": "mb"}).status_code, 404)
+        result = self.client.post("/portal-api/notifications/read", headers=self.headers, json={})
+        self.assertEqual(result.json()["readMessageIds"], ["ma"])
+        self.assertEqual(self.client.get("/portal-api/workspace").json()["readMessageIds"], ["ma"])
+        self.assertEqual(self.client.post("/portal-api/notifications/read", headers=self.headers,
+                                          json={"message_id": "ma"}).status_code, 200)
+        with self.sessions() as db:
+            self.assertEqual(db.execute(text("SELECT count(*) FROM portal_message_reads")).scalar(), 1)
 
     def test_login_and_project_isolation(self):
         self.assertEqual(self.client.get("/portal-api/workspace").status_code, 401)

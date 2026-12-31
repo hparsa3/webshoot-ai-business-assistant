@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from .portal_models import PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser
+from .portal_models import MessageRead, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser
 from .portal_security import token_hash
 
 logger = logging.getLogger(__name__)
@@ -34,7 +34,9 @@ def snapshot(session_factory, token: str) -> tuple[str, str] | None:
                               .order_by(PortalMessage.id)).all() if ids else []
         files = db.scalars(select(PortalAttachment.id).where(PortalAttachment.project_id.in_(ids))
                            .order_by(PortalAttachment.id)).all() if ids else []
-        fingerprint = hashlib.sha256(repr((projects, updates, messages, files)).encode()).hexdigest()
+        reads = db.scalars(select(MessageRead.message_id).where(MessageRead.user_id == session.user_id)
+                           .order_by(MessageRead.message_id)).all()
+        fingerprint = hashlib.sha256(repr((projects, updates, messages, files, reads)).encode()).hexdigest()
         return session.user_id, fingerprint
 
 
