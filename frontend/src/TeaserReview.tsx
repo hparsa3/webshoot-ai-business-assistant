@@ -117,7 +117,7 @@ export function DeliveryPage({ token }: { token: string }) {
     } catch (err) { setError(err instanceof Error ? err.message : 'Download failed.'); }
     finally { setBusy(false); }
   }
-  return <main className="login-page"><section className="panel login-panel"><p className="eyebrow">Webshoot Inc.</p>
+  return <main className="login-page"><section className="panel login-panel delivery-panel"><p className="eyebrow">Webshoot Inc.</p>
     <h1>Teaser delivery</h1><p>Your confirmed teaser is ready to download.</p>
     {error && <p className="error" role="alert">{error}</p>}
     <button className="button primary" disabled={busy} onClick={() => void download()}>{busy ? 'Downloading…' : 'Download teaser'}</button>

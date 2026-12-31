@@ -173,6 +173,7 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .login-panel .sidebar-brand small { color: var(--muted); }
 .login-panel h1 { margin-bottom: 8px; }
 .login-panel .subtitle { margin-bottom: 22px; }
+.delivery-panel .button { margin-top: 16px; }
 .upload-form { margin-top: 20px; max-width: 560px; }
 .upload-form .muted { margin: 7px 0 16px; }
 .upload-form progress { width: min(240px, 65%); accent-color: #316b4e; }
