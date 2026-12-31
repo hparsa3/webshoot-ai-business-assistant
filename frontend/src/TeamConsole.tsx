@@ -32,14 +32,41 @@ function activityDate(timestamp: string | null) {
 }
 
 function TableAction({ kind, label, onClick, disabled }: {
-  kind: 'edit' | 'delete'; label: string; onClick: () => void; disabled?: boolean;
+  kind: 'edit' | 'delete' | 'status'; label: string; onClick: () => void; disabled?: boolean;
 }) {
   return <button type="button" className={'table-action ' + kind} onClick={onClick} disabled={disabled}>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {kind === 'edit' ? <><path d="m15 5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z" /></>
+        : kind === 'status' ? <><path d="M20 7H4m0 0 4-4M4 7l4 4m-4 6h16m0 0-4-4m4 4-4 4" /></>
         : <><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7" /></>}
     </svg>{label}
   </button>;
+}
+
+function StatusEditor({ project, keyValue, onSaved, onCancel }: {
+  project: StaffProject; keyValue: string; onSaved: () => void; onCancel: () => void;
+}) {
+  const [status, setStatus] = useState(project.status);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setError('');
+    try {
+      await teamRequest(keyValue, '/projects/' + encodeURIComponent(project.id) + '/status', 'PATCH', { status });
+      onSaved();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not change status.'); }
+    finally { setBusy(false); }
+  }
+  return <form className="panel team-form conversion-form" onSubmit={submit}>
+    <p className="muted">The client will see the new status in project details and updates.</p>
+    <label className="field">Project status<select value={status} onChange={e => setStatus(e.target.value as StaffProject['status'])}>
+      {statuses.map(s => <option key={s} disabled={s === 'Confirmed' && !project.booking}>{s}</option>)}
+    </select></label>
+    {!project.booking && <small>Confirm a booking first to use Confirmed.</small>}
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="actions"><button className="button primary" disabled={busy || status === project.status}>Save status</button>
+      <button type="button" className="button secondary" disabled={busy} onClick={onCancel}>Cancel</button></div>
+  </form>;
 }
 
 function EditPanel({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
@@ -366,6 +393,7 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
   const [clientSearch, setClientSearch] = useState('');
   const [editingClient, setEditingClient] = useState('');
   const [editingProject, setEditingProject] = useState('');
+  const [changingStatus, setChangingStatus] = useState('');
   const [loginYear, setLoginYear] = useState('');
   const [loginDate, setLoginDate] = useState('');
   const [projectSearch, setProjectSearch] = useState('');
@@ -442,7 +470,7 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
         onBack={() => setSection('clients')} onProject={id => { setSelected(id); setSection('projects'); window.location.hash = '/team'; }}
         onChanged={() => { void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} /> : <>
       <div className="page-heading"><div><p className="eyebrow">Webshoot Inc.</p><h1>Team workspace</h1><p className="subtitle">Manage client accounts and projects.</p></div><span className={'live-status ' + (connected ? 'live' : 'reconnecting')} role="status">{connected ? 'Auto-refresh on' : 'Refresh interrupted'}</span></div>
-      <div className="filters">{(['projects', 'clients', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setNotice(''); setError(''); }}>{['Projects', 'Clients', 'Create client', 'Create project'][i]}</button>)}</div>
+      <div className="filters">{(['projects', 'clients', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setNotice(''); setError(''); setChangingStatus(''); setEditingProject(''); setEditingClient(''); }}>{['Projects', 'Clients', 'Create client', 'Create project'][i]}</button>)}</div>
       {busy && <p role="status">Saving…</p>}{notice && <p className="success-text" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
       {section === 'client' && <CreateClient keyValue={keyValue} run={run} />}
       {section === 'clients' && <section className="panel team-project-list">
@@ -470,10 +498,11 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
                   <td rowSpan={rows.length}><small>{loginDateLabel(u.lastLoginAt)}</small></td></>}
                 <td>{p ? <button className="text-link" onClick={() => { setSelected(p.id); setSection('projects'); }}>{p.name} →</button> : <small>No projects</small>}
                   {p && <small>{p.status} · {formatDate(p.target)}</small>}</td>
-                  <td>{p && <div className="table-actions"><TableAction kind="edit" label="Edit" disabled={busy} onClick={() => { setEditingClient(''); setEditingProject(current => current === p.id ? '' : p.id); }} />
+                  <td>{p && <div className="table-actions"><TableAction kind="edit" label="Edit" disabled={busy} onClick={() => { setChangingStatus(''); setEditingClient(''); setEditingProject(current => current === p.id ? '' : p.id); }} />
+                  <TableAction kind="status" label="Change status" disabled={busy} onClick={() => { setEditingClient(''); setEditingProject(''); setChangingStatus(current => current === p.id ? '' : p.id); }} />
                   <TableAction kind="delete" label="Delete" disabled={busy} onClick={() => void removeProject(p.id, p.name)} /></div>}</td>
                 {index === 0 && <td rowSpan={rows.length}><div className="table-actions">
-                  <TableAction kind="edit" label="Edit client" disabled={busy} onClick={() => { setEditingProject(''); setEditingClient(current => current === u.id ? '' : u.id); }} />
+                  <TableAction kind="edit" label="Edit client" disabled={busy} onClick={() => { setChangingStatus(''); setEditingProject(''); setEditingClient(current => current === u.id ? '' : u.id); }} />
                   <TableAction kind="delete" label="Delete client" disabled={busy} onClick={() => void removeClient(u.id, u.name)} /></div></td>}
               </tr>)}
             </React.Fragment>;
@@ -508,7 +537,8 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
             onClick={() => setSelected(current => current === p.id ? "" : p.id)}>
             <span><strong>{p.name}</strong><small>{workspace.users.find(u => u.id === p.userId)?.name} · {p.status}</small></span><span>{formatDate(p.target)} <span aria-hidden="true">{selected === p.id ? "−" : "+"}</span></span>
           </button><div className="table-actions">
-              <TableAction kind="edit" label="Edit" disabled={busy} onClick={() => setEditingProject(current => current === p.id ? '' : p.id)} />
+              <TableAction kind="edit" label="Edit" disabled={busy} onClick={() => { setChangingStatus(''); setEditingProject(current => current === p.id ? '' : p.id); }} />
+              <TableAction kind="status" label="Change status" disabled={busy} onClick={() => { setEditingProject(''); setChangingStatus(current => current === p.id ? '' : p.id); }} />
             <TableAction kind="delete" label="Delete" disabled={busy} onClick={() => void removeProject(p.id, p.name)} />
           </div></div>)}
         </section>
@@ -520,6 +550,10 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
       {workspace.projects.filter(p => p.id === editingProject).map(p => <EditPanel key={p.id} title={'Edit project · ' + p.name} onClose={() => setEditingProject('')}>
         <ProjectEditor project={p} keyValue={keyValue} onCancel={() => setEditingProject('')}
           onSaved={() => { setEditingProject(''); setNotice('Project updated.'); void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} />
+      </EditPanel>)}
+      {workspace.projects.filter(p => p.id === changingStatus).map(p => <EditPanel key={p.id} title={'Change status · ' + p.name} onClose={() => setChangingStatus('')}>
+        <StatusEditor project={p} keyValue={keyValue} onCancel={() => setChangingStatus('')}
+          onSaved={() => { setChangingStatus(''); setNotice('Project status updated.'); void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} />
       </EditPanel>)}
       </>}
     </main>
