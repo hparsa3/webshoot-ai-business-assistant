@@ -1,8 +1,10 @@
 import unittest
+import queue
+import threading
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.teaser_media import make_preview, preview_lock, recover_previews
+from app.teaser_media import make_preview, preview_lock, preview_recovery_loop, wake_previews
 
 
 class PreviewRecoveryTests(unittest.TestCase):
@@ -16,11 +18,13 @@ class PreviewRecoveryTests(unittest.TestCase):
             make_preview("review")
             process.assert_called_once_with("review")
 
-    def test_pending_previews_are_recovered(self):
-        with patch("app.teaser_media.SessionLocal") as session, patch("app.teaser_media.make_preview") as process:
-            session.return_value.__enter__.return_value.scalars.return_value = ["first", "second"]
-            recover_previews()
-            self.assertEqual([call.args[0] for call in process.call_args_list], ["first", "second"])
+    def test_only_explicitly_queued_previews_are_processed(self):
+        jobs = queue.Queue()
+        stop = threading.Event()
+        with patch("app.teaser_media._preview_jobs", jobs), patch("app.teaser_media.make_preview", side_effect=lambda _: stop.set()) as process:
+            wake_previews("review")
+            preview_recovery_loop(stop)
+            process.assert_called_once_with("review")
 
 
 if __name__ == "__main__":

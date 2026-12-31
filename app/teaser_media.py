@@ -1,12 +1,13 @@
 import logging
 import hashlib
+import queue
 import subprocess
 import tempfile
 import threading
 from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import select, text
+from sqlalchemy import text
 
 from .database import SessionLocal, engine
 from .media_chunks import CHUNK_SIZE, add_chunk, clear_chunks, has_chunks, read_chunks
@@ -16,7 +17,7 @@ logger = logging.getLogger(__name__)
 LOGO = Path(__file__).resolve().parent / "static/images/webshoot-inc-logo.png"
 _active = set()
 _active_lock = threading.Lock()
-_preview_wakeup = threading.Event()
+_preview_jobs: queue.Queue[str | None] = queue.Queue()
 
 
 @contextmanager
@@ -51,26 +52,22 @@ def make_preview(review_id: str) -> None:
             _make_preview(review_id)
 
 
-def recover_previews() -> None:
-    try:
-        with SessionLocal() as db:
-            ids = list(db.scalars(select(TeaserReview.id).where(TeaserReview.status == "processing")))
-        for review_id in ids:
-            make_preview(review_id)
-    except Exception:
-        logger.exception("Could not recover pending teaser previews")
-
-
 def preview_recovery_loop(stop: threading.Event) -> None:
     while not stop.is_set():
-        _preview_wakeup.clear()
-        recover_previews()
-        if not stop.is_set():
-            _preview_wakeup.wait(60)
+        try:
+            review_id = _preview_jobs.get(timeout=1)
+        except queue.Empty:
+            continue
+        if review_id is None or stop.is_set():
+            return
+        try:
+            make_preview(review_id)
+        except Exception:
+            logger.exception("Could not process queued teaser %s", review_id)
 
 
-def wake_previews() -> None:
-    _preview_wakeup.set()
+def wake_previews(review_id: str | None = None) -> None:
+    _preview_jobs.put(review_id)
 
 
 def _make_preview(review_id: str) -> None:
@@ -91,13 +88,13 @@ def _make_preview(review_id: str) -> None:
                             file.write(chunk)
                     else:
                         file.write(review.original)
-            filters = ("[0:v]scale=w='min(1280,iw)':h=-2[base];"
+            filters = ("[0:v]scale=w='min(960,iw)':h=-2[base];"
                        "[1:v]scale=160:-1,format=rgba,colorchannelmixer=aa=0.55[mark];"
-                       "[base][mark]overlay=(W-w)/2:(H-h)/2:shortest=1[out]")
+                       "[base][mark]overlay=(W-w)/2:(H-h)/2:eof_action=repeat:repeatlast=1[out]")
             subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-y",
-                            "-threads", "1", "-i", str(source), "-loop", "1", "-i", str(LOGO), "-filter_complex_threads", "1",
+                            "-threads", "1", "-i", str(source), "-threads", "1", "-i", str(LOGO), "-filter_complex_threads", "1",
                             "-filter_complex", filters, "-map", "[out]", "-map", "0:a?", "-c:v", "libx264",
-                            "-preset", "veryfast", "-crf", "26", "-threads", "2", "-c:a", "aac",
+                            "-preset", "ultrafast", "-crf", "28", "-threads", "1", "-c:a", "aac",
                             "-movflags", "+faststart", str(output)], check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             with SessionLocal() as db:

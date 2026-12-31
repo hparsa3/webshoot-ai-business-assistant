@@ -113,7 +113,7 @@ async def upload(project_id: str, request: Request,
     r.original_size = size
     db.commit()
     db.refresh(r)
-    wake_previews()
+    wake_previews(r.id)
     return review_data(r, db)
 
 
@@ -124,7 +124,7 @@ def retry(review_id: str, db: Session = Depends(get_db)):
         raise HTTPException(409, "Only failed or interrupted previews can be retried.")
     r.status = "processing"
     db.commit()
-    wake_previews()
+    wake_previews(r.id)
     return review_data(r, db)
 
 

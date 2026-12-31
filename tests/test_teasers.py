@@ -144,7 +144,7 @@ class TeaserTests(unittest.TestCase):
             response = self.client.post("/portal-admin/teasers/r/retry", headers=self.admin)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "processing")
-        wake.assert_called_once_with()
+        wake.assert_called_once_with("r")
 
 
 if __name__ == "__main__":
