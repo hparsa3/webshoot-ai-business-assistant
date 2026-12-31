@@ -213,6 +213,9 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .profile-section h2 { margin-bottom: 10px; }
 .profile-entry { align-items: flex-start; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 18px 0; margin-top: 12px; overflow-wrap: anywhere; }
 .profile-entry > div { flex: 1 1 220px; min-width: 0; }
+.profile-entry > .teaser-actions { flex: 0 1 auto; display: flex; flex-wrap: wrap; gap: 8px; }
+.button.danger { color: #a32c29; border-color: #d9aaa5; background: transparent; }
+.button.danger:hover { background: #f9e8e5; }
 .profile-entry .eyebrow { margin-bottom: 5px; }
 .profile-entry time, .profile-entry small { display: block; margin-top: 7px; color: var(--muted); font-size: 13px; }
 .profile-message { white-space: pre-wrap; margin-top: 8px; line-height: 1.55; }

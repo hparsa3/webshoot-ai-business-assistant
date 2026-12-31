@@ -66,6 +66,17 @@ export function TeamTeasers({ projectId, keyValue }: { projectId: string; keyVal
     } catch (err) { setError(err instanceof Error ? err.message : 'Action failed.'); }
     finally { setBusy(false); }
   }
+  async function removeTeaser(id: string, title: string) {
+    if (!window.confirm('Permanently delete "' + title + '"? Its preview and original will be removed, and any download links will stop working.')) return;
+    setBusy(true); setError(''); setNotice(''); setLink('');
+    try {
+      await teamRequest(keyValue, '/teasers/' + encodeURIComponent(id), 'DELETE');
+      setItems(current => current.filter(item => item.id !== id));
+      setNotice('Teaser deleted.');
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Delete failed.'); }
+    finally { setBusy(false); }
+  }
   return <section className="panel team-form teaser-panel"><h2>Teaser review &amp; delivery</h2>
     <p className="muted">Upload an MP4 or import a Google Drive file. A watermarked preview is generated for the client. Submit revised videos as a new teaser.</p>
     <form onSubmit={upload}>
@@ -89,10 +100,13 @@ export function TeamTeasers({ projectId, keyValue }: { projectId: string; keyVal
       {t.sourceType === 'drive' && <p className="muted">Google Drive</p>}
       {t.processingError && <p className="error">{t.processingError}</p>}
       {t.feedback && <p>Client feedback · {t.feedback}</p>}</div>
+      <div className="teaser-actions">
       {t.status === 'processing' && <button className="button secondary" disabled={busy} onClick={() => { if (window.confirm('Retry only if preview processing was interrupted. Continue?')) void action(t.id, 'retry'); }}>Retry interrupted preview</button>}
       {t.status === 'failed' && <button className="button secondary" disabled={busy} onClick={() => void action(t.id, 'retry')}>Retry preview</button>}
       {t.status === 'approved' && <button className="button primary" disabled={busy} onClick={() => void action(t.id, 'confirm-payment')}>Confirm payment</button>}
       {t.status === 'paid' && <button className="button secondary" disabled={busy} onClick={() => void action(t.id, 'send-link')}>Issue new link</button>}
+      <button className="button danger" disabled={busy} onClick={() => void removeTeaser(t.id, t.title)}>Delete teaser</button>
+      </div>
     </div>)}
   </section>;
 }

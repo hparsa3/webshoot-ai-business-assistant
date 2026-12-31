@@ -1,4 +1,5 @@
 import os
+from contextlib import nullcontext
 from collections import OrderedDict
 import tempfile
 import unittest
@@ -16,7 +17,7 @@ from app.database import Base, get_db
 from app.main import app
 from app.portal_models import PortalProject, PortalUser, PortalMessage
 from app.portal_security import hash_password
-from app.teaser_models import TeaserReview
+from app.teaser_models import TeaserChunk, TeaserDriveSource, TeaserReview
 from app.media_chunks import CHUNK_SIZE, add_chunk
 
 
@@ -145,6 +146,32 @@ class TeaserTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "processing")
         wake.assert_called_once_with("r")
+
+    def test_staff_can_delete_teaser_and_invalidate_delivery(self):
+        self.seed()
+        with self.sessions() as db:
+            review = db.get(TeaserReview, "r")
+            review.status = "paid"
+            from app.teaser_api import digest
+            review.delivery_hash = digest("x" * 32)
+            review.delivery_expires = datetime.now(timezone.utc) + timedelta(days=1)
+            db.add(TeaserDriveSource(review_id="r", file_id="abcdefghijk123"))
+            add_chunk(db, "r", "original", 0, b"original")
+            add_chunk(db, "r", "preview", 0, b"preview")
+            db.commit()
+        path = "/portal-admin/teasers/r"
+        self.assertEqual(self.client.delete(path).status_code, 401)
+        with patch("app.teaser_api.preview_lock", return_value=nullcontext(False)):
+            self.assertEqual(self.client.delete(path, headers=self.admin).status_code, 409)
+        with patch("app.teaser_api.preview_lock", return_value=nullcontext(True)):
+            self.assertEqual(self.client.delete(path, headers=self.admin).status_code, 204)
+            self.assertEqual(self.client.delete(path, headers=self.admin).status_code, 404)
+        with self.sessions() as db:
+            self.assertIsNone(db.get(TeaserReview, "r"))
+            self.assertIsNone(db.get(TeaserDriveSource, "r"))
+            self.assertEqual(db.query(TeaserChunk).count(), 0)
+        self.assertEqual(self.client.post("/portal-api/teaser-delivery", headers=self.guard,
+                                          json={"token": "x" * 32}).status_code, 404)
 
 
 if __name__ == "__main__":

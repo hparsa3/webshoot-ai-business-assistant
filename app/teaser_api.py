@@ -9,7 +9,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .database import get_db
@@ -17,8 +17,8 @@ from .mail import send_mail
 from .media_chunks import CHUNK_SIZE, add_chunk, has_chunks, read_chunks
 from .portal_api import current_user, mutation_guard, utc_timestamp
 from .portal_models import PortalMessage, PortalProject, PortalUpdate, PortalUser
-from .teaser_media import wake_previews
-from .teaser_models import TeaserDriveSource, TeaserReview
+from .teaser_media import preview_lock, wake_previews
+from .teaser_models import TeaserChunk, TeaserDriveSource, TeaserReview
 from .drive_source import drive_configured, parse_drive_link
 
 router = APIRouter(prefix="/portal-api", tags=["teaser review"])
@@ -165,6 +165,19 @@ def retry(review_id: str, db: Session = Depends(get_db)):
     db.commit()
     wake_previews(r.id)
     return review_data(r, db)
+
+
+@staff.delete("/teasers/{review_id}", status_code=204)
+def delete_teaser(review_id: str, db: Session = Depends(get_db)):
+    with preview_lock(review_id) as acquired:
+        if not acquired:
+            raise HTTPException(409, "This teaser is being processed. Try deleting it after processing finishes.")
+        review = staff_review(db, review_id, True)
+        db.execute(delete(TeaserChunk).where(TeaserChunk.review_id == review_id))
+        db.execute(delete(TeaserDriveSource).where(TeaserDriveSource.review_id == review_id))
+        db.delete(review)
+        db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/teasers")
