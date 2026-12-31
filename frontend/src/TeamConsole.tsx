@@ -31,6 +31,12 @@ function activityDate(timestamp: string | null) {
   });
 }
 
+function TeamStatus({ status }: { status: StaffProject['status'] }) {
+  const tone = status === 'In progress' || status === 'Completed' ? 'green'
+    : status === 'Awaiting feedback' ? 'amber' : 'blue';
+  return <span className={'badge ' + tone}><span className="dot" />{status}</span>;
+}
+
 function TeamMessageImage({ id, keyValue }: { id: string; keyValue: string }) {
   const [url, setUrl] = useState('');
   const [failed, setFailed] = useState(false);
@@ -91,6 +97,8 @@ function StatusEditor({ project, keyValue, onSaved, onCancel }: {
     finally { setBusy(false); }
   }
   return <form className="panel team-form conversion-form" onSubmit={submit}>
+    <div className="current-status"><span>Current status</span><TeamStatus status={project.status} /></div>
+    <small>{project.statusChangedAt ? 'Last status change · ' + activityDate(project.statusChangedAt) : 'No status change date recorded'}</small>
     <p className="muted">The client will see the new status in project details and updates.</p>
     <label className="field">Project status<select value={status} onChange={e => setStatus(e.target.value as StaffProject['status'])}>
       {statuses.map(s => <option key={s} disabled={s === 'Confirmed' && !project.booking}>{s}</option>)}
@@ -531,7 +539,7 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
                 {index === 0 && <><td rowSpan={rows.length}><a className="text-link" href={'#/team/clients/' + encodeURIComponent(u.id)}><strong>{u.name}</strong></a><small>{u.email}</small></td>
                   <td rowSpan={rows.length}><small>{loginDateLabel(u.lastLoginAt)}</small></td></>}
                 <td>{p ? <button className="text-link" onClick={() => { setSelected(p.id); setSection('projects'); }}>{p.name} →</button> : <small>No projects</small>}
-                  {p && <small>{p.status} · {formatDate(p.target)}</small>}</td>
+                  {p && <><TeamStatus status={p.status} /><small>Target · {formatDate(p.target)}</small></>}</td>
                   <td>{p && <div className="table-actions"><TableAction kind="edit" label="Edit" disabled={busy} onClick={() => { setChangingStatus(''); setEditingClient(''); setEditingProject(current => current === p.id ? '' : p.id); }} />
                   <TableAction kind="status" label="Change status" disabled={busy} onClick={() => { setEditingClient(''); setEditingProject(''); setChangingStatus(current => current === p.id ? '' : p.id); }} />
                   <TableAction kind="delete" label="Delete" disabled={busy} onClick={() => void removeProject(p.id, p.name)} /></div>}</td>
@@ -569,7 +577,8 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
           {workspace.projects.length > 0 && !matchingProjects.length && <p className="muted">No matching projects.</p>}
           {matchingProjects.map(p => <div key={p.id} className="project-list-entry"><button className={'team-project-row ' + (selected === p.id ? 'chosen' : '')} aria-expanded={selected === p.id} aria-controls={selected === p.id ? "team-project-details" : undefined}
             onClick={() => setSelected(current => current === p.id ? "" : p.id)}>
-            <span><strong>{p.name}</strong><small>{workspace.users.find(u => u.id === p.userId)?.name} · {p.status}</small></span><span>{formatDate(p.target)} <span aria-hidden="true">{selected === p.id ? "−" : "+"}</span></span>
+              <span><strong>{p.name}</strong><small>{workspace.users.find(u => u.id === p.userId)?.name}</small></span>
+              <TeamStatus status={p.status} /><span>{formatDate(p.target)} <span aria-hidden="true">{selected === p.id ? "−" : "+"}</span></span>
           </button><div className="table-actions">
               <TableAction kind="edit" label="Edit" disabled={busy} onClick={() => { setChangingStatus(''); setEditingProject(current => current === p.id ? '' : p.id); }} />
               <TableAction kind="status" label="Change status" disabled={busy} onClick={() => { setEditingProject(''); setChangingStatus(current => current === p.id ? '' : p.id); }} />

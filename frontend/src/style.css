@@ -245,6 +245,8 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .team-edit-toggle:hover { background: #e9e3d6; }
 .team-edit-toggle span:last-child { font-size: 20px; line-height: 1; }
 .team-edit-panel .conversion-form { width: 100%; max-width: none; margin: 0; border: 0; box-shadow: none; }
+.current-status { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+.team-project-row > .badge { flex: 0 0 auto; }
 .client-table .conversion-form { margin: 0 auto; text-align: left; }
 @media (max-width: 760px) {
   .client-table { min-width: 680px; }

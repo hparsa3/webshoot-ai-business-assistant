@@ -189,10 +189,12 @@ def owned_project(project_id: str, user: PortalUser, db: Session) -> PortalProje
 
 def project_data(project: PortalProject, db: Session) -> dict:
     updates = db.scalars(select(PortalUpdate).where(PortalUpdate.project_id == project.id)
-                         .order_by(PortalUpdate.created_at.desc())).all()
+                         .order_by(PortalUpdate.created_at.desc(), PortalUpdate.id.desc())).all()
+    status_update = next((u for u in updates if u.title == "Project status changed"), None)
     return {
         "id": project.id, "name": project.name, "service": project.service,
         "status": project.status, "target": project.target.isoformat(),
+          "statusChangedAt": utc_timestamp(status_update.created_at) if status_update else None,
         "milestone": project.milestone,
         "booking": booking_data(db.get(ProjectBooking, project.id)),
         "updates": [{"title": u.title, "detail": u.detail, "date": u.created_at.isoformat()} for u in updates],

@@ -297,6 +297,7 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(login.status_code, 200)
             project = self.client.get("/portal-api/workspace").json()["projects"][0]
             self.assertEqual(project["status"], "In progress")
+            self.assertIsNotNone(project["statusChangedAt"])
             self.assertEqual(project["updates"][0]["detail"], "Planning → In progress")
             self.client.patch(path, headers=admin, json={"status": "In progress"})
             self.assertEqual(len(self.client.get("/portal-api/workspace").json()["projects"][0]["updates"]), 1)

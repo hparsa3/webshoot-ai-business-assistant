@@ -16,6 +16,7 @@ export interface Project {
   name: string;
   service: Service;
   status: Status;
+  statusChangedAt?: string | null;
   target: string;
   milestone: string;
   price?: { amount: string; currency: string } | null;
