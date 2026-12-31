@@ -3,12 +3,18 @@ import { teamRequest } from './team-api';
 import { teaserStatus, money } from './TeaserReview';
 import type { Teaser } from './TeaserReview';
 
+function normalizeAmount(value: string) {
+  return value.trim().replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[،٫,]/g, '.');
+}
+
 export function TeamTeasers({ projectId, keyValue }: { projectId: string; keyValue: string }) {
   const [items, setItems] = useState<Teaser[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
+  const [amount, setAmount] = useState('');
   const path = '/projects/' + encodeURIComponent(projectId) + '/teasers';
   async function load() {
     try { setItems(await teamRequest<Teaser[]>(keyValue, path)); }
@@ -25,12 +31,16 @@ export function TeamTeasers({ projectId, keyValue }: { projectId: string; keyVal
     if (!(file instanceof File) || !/\.mp4$/i.test(file.name) || !file.size || file.size > 100 * 1024 * 1024) {
       setError('Choose an MP4 up to 100 MB.'); return;
     }
+    const normalizedAmount = normalizeAmount(amount);
+    if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(normalizedAmount) || Number(normalizedAmount) <= 0) {
+      setError('Enter a positive amount with up to two decimal places, e.g. 1250.50.'); return;
+    }
     const query = new URLSearchParams({ title: String(data.get('title')).trim(),
-      amount: String(data.get('amount')), currency: String(data.get('currency')).trim().toUpperCase() });
+      amount: normalizedAmount, currency: String(data.get('currency')).trim().toUpperCase() });
     setBusy(true); setError(''); setNotice(''); setLink('');
     try {
       await teamRequest(keyValue, path + '?' + query, 'POST', file);
-      form.reset(); setNotice('Video uploaded. The watermarked preview is being prepared.'); await load();
+      form.reset(); setAmount(''); setNotice('Video uploaded. The watermarked preview is being prepared.'); await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'Upload failed.'); }
     finally { setBusy(false); }
   }
@@ -51,7 +61,8 @@ export function TeamTeasers({ projectId, keyValue }: { projectId: string; keyVal
     <p className="muted">Upload an original MP4. A watermarked preview is generated for the client. After requested changes, upload the revised video as a new teaser.</p>
     <form onSubmit={upload}>
       <label className="field">Teaser title<input name="title" maxLength={150} required /></label>
-      <label className="field">Amount<input name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" required /></label>
+      <label className="field">Amount<input name="amount" type="text" inputMode="decimal" value={amount}
+        onChange={e => setAmount(e.target.value)} placeholder="e.g. 1250.50" maxLength={14} required /></label>
       <label className="field">Currency code<input name="currency" placeholder="e.g. USD or CAD" pattern="[A-Za-z]{3}" maxLength={3} required /></label>
       <label className="field">Original video · up to 100 MB<input name="video" type="file" accept=".mp4,video/mp4" required /></label>
       <button className="button primary" disabled={busy}>Upload teaser</button>
