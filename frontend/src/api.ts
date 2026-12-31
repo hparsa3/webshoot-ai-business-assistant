@@ -26,8 +26,11 @@ export class PortalError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
 export function encodeMessageImage(file: File): Promise<string> {
-  if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 5 * 1024 * 1024 || !file.size)
-    return Promise.reject(new Error('Choose a PNG or JPEG image up to 5 MB.'));
+  const type = file.type.toLowerCase();
+  const supported = ['image/png', 'image/jpeg', 'image/jpg'].includes(type)
+    || (!type && /\.(png|jpe?g)$/i.test(file.name));
+  if (!supported || file.size > 5 * 1024 * 1024 || !file.size)
+    return Promise.reject(new Error('Choose a JPG, JPEG or PNG image up to 5 MB.'));
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(',')[1]);

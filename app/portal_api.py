@@ -126,7 +126,7 @@ def decode_message_image(encoded: str) -> tuple[str, bytes]:
         return "image/png", content
     if content.startswith(b"\xff\xd8\xff"):
         return "image/jpeg", content
-    raise HTTPException(422, "Choose a PNG or JPEG image.")
+    raise HTTPException(422, "Choose a JPG, JPEG or PNG image.")
 
 
 def message_data(message: PortalMessage, image_ids: set[str]) -> dict:

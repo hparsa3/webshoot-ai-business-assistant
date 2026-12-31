@@ -183,6 +183,18 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers.get("cache-control"), "no-store")
 
+    def test_jpg_message_attachment(self):
+        self.client.post("/portal-api/login", headers=self.headers, json={
+            "email": "a@example.com", "password": "test-password-123",
+        })
+        jpg = b"\xff\xd8\xff" + b"test jpeg"
+        response = self.client.post("/portal-api/projects/pa/messages", headers=self.headers,
+                                    json={"text": "JPG photo", "image": base64.b64encode(jpg).decode()})
+        self.assertEqual(response.status_code, 201)
+        image = self.client.get("/portal-api/messages/" + response.json()["id"] + "/image")
+        self.assertEqual(image.headers["content-type"], "image/jpeg")
+        self.assertEqual(image.content, jpg)
+
     def test_staff_can_send_private_image_with_text(self):
         png = b"\x89PNG\r\n\x1a\n" + b"test image"
         payload = {"text": "Team reference", "image": base64.b64encode(png).decode()}

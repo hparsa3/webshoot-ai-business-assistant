@@ -17,9 +17,9 @@ export function ImageAttachment({ image, onChange }: { image: File | null; onCha
   return <div className="image-attachment">
     <label className="attach-photo">
       <Icon name="camera" size={18} /> Attach photo
-      <input ref={input} type="file" accept="image/png,image/jpeg" onChange={e => onChange(e.target.files?.[0] ?? null)} />
+      <input ref={input} type="file" accept=".jpg,.jpeg,.png,image/png,image/jpeg,image/jpg" onChange={e => onChange(e.target.files?.[0] ?? null)} />
     </label>
-    <small>PNG or JPEG · up to 5 MB</small>
+    <small>JPG, JPEG or PNG · up to 5 MB</small>
     {image && <div className="attachment-preview">
       {preview && <img src={preview} alt="Selected photo preview" />}
       <span>{image.name}</span>
