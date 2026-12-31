@@ -3,7 +3,7 @@ import type { PortalUser } from './api';
 
 export interface StaffProject extends Project { userId: string; createdAt?: string | null }
 export interface StaffUser extends PortalUser { lastLoginAt: string | null; invitationPending?: boolean }
-export interface TeamWorkspace { users: StaffUser[]; projects: StaffProject[]; messages: Message[] }
+export interface TeamWorkspace { users: StaffUser[]; projects: StaffProject[]; messages: Message[]; teamReadMessageIds: string[] }
 export interface ClientDetail {
   client: StaffUser;
   projects: (StaffProject & { createdAt: string | null })[];

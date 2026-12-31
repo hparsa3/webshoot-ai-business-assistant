@@ -92,6 +92,76 @@ function TeamMessageImage({ id, keyValue }: { id: string; keyValue: string }) {
   return url ? <a href={url} target="_blank" rel="noreferrer"><img className="message-image" src={url} alt="Client message attachment" /></a> : <small>Loading image…</small>;
 }
 
+function ClientTableRow({ client, projects, busy, onProject, onEditProject, onStatus, onDeleteProject, onEditClient, onDeleteClient }: {
+  client: TeamWorkspace['users'][number]; projects: StaffProject[]; busy: boolean;
+  onProject: (id: string) => void; onEditProject: (id: string) => void; onStatus: (id: string) => void;
+  onDeleteProject: (id: string, name: string) => void; onEditClient: () => void; onDeleteClient: () => void;
+}) {
+  const [selectedId, setSelectedId] = useState('');
+  const project = projects.find(p => p.id === selectedId) ?? projects[0];
+  return <tr className="client-table-row">
+    <td><a className="text-link" href={'#/team/clients/' + encodeURIComponent(client.id)}><strong>{client.name}</strong></a><small>{client.email}</small></td>
+    <td><small>{loginDateLabel(client.lastLoginAt)}</small></td>
+    <td>{project ? <>
+      {projects.length > 1 ? <select aria-label={'Projects for ' + client.name} value={project.id} onChange={e => setSelectedId(e.target.value)}>
+        {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select> : <button className="text-link" onClick={() => onProject(project.id)}>{project.name} →</button>}
+      <small>{project.status} · {formatDate(project.target)}</small>
+      {projects.length > 1 && <button className="text-link" onClick={() => onProject(project.id)}>Open project →</button>}
+    </> : <small>No projects</small>}</td>
+    <td><details className="row-actions"><summary>Actions</summary><div onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); }}>
+      {project && <><button disabled={busy} onClick={() => onEditProject(project.id)}>Edit project</button>
+        <button disabled={busy} onClick={() => onStatus(project.id)}>Change status</button>
+        <button disabled={busy} className="danger-text" onClick={() => onDeleteProject(project.id, project.name)}>Delete project</button></>}
+      <button disabled={busy} onClick={onEditClient}>Edit client</button>
+      <button disabled={busy} className="danger-text" onClick={onDeleteClient}>Delete client</button>
+    </div></details></td>
+  </tr>;
+}
+
+function TeamInbox({ workspace, keyValue, run }: { workspace: TeamWorkspace; keyValue: string; run: Action }) {
+  const [selected, setSelected] = useState('');
+  const [search, setSearch] = useState('');
+  const read = new Set(workspace.teamReadMessageIds);
+  const project = workspace.projects.find(p => p.id === selected);
+  const threads = workspace.projects.filter(p => workspace.messages.some(m => m.projectId === p.id))
+    .sort((a, b) => {
+      const last = (id: string) => workspace.messages.filter(m => m.projectId === id).slice(-1)[0]?.time ?? '';
+      return last(b.id).localeCompare(last(a.id));
+    }).filter(p => [p.name, workspace.users.find(u => u.id === p.userId)?.name ?? '',
+      workspace.users.find(u => u.id === p.userId)?.email ?? ''].join(' ').toLowerCase().includes(search.toLowerCase().trim()));
+  const messages = workspace.messages.filter(m => m.projectId === selected);
+  async function open(id: string) {
+    setSelected(id);
+    const unread = workspace.messages.filter(m => m.projectId === id && m.author === 'You' && !read.has(m.id));
+    if (unread.length) await run(() => Promise.all(unread.map(m => teamRequest(keyValue, '/messages/' + m.id + '/read', 'POST'))), 'Conversation marked as read.');
+  }
+  return <section className="panel team-inbox"><h2>Messages</h2>
+    <label className="field">Search conversations<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Client or project" /></label>
+    {!threads.length && <p className="muted">No matching conversations.</p>}
+    <div className="inbox-threads">{threads.map(p => {
+      const unread = workspace.messages.filter(m => m.projectId === p.id && m.author === 'You' && !read.has(m.id)).length;
+      return <button key={p.id} className={'inbox-thread ' + (selected === p.id ? 'chosen' : '')} onClick={() => void open(p.id)}>
+        <span><strong>{workspace.users.find(u => u.id === p.userId)?.name ?? 'Client'}</strong><small>{p.name}</small></span>
+        {!!unread && <span className="unread-count">{unread} new</span>}
+      </button>;
+    })}</div>
+    {project && <div className="inbox-detail"><h3>{project.name}</h3>
+      {messages.some(m => m.author === 'You' && !read.has(m.id)) && <button className="button secondary compact" onClick={() => void open(project.id)}>Mark new messages as read</button>}
+      {messages.map(m => <div className="inbox-message" key={m.id}>
+        <div><strong>{m.author === 'You' ? 'Client' : m.author}</strong><small>{activityDate(m.time)}</small></div>
+        <p>{m.text}</p>{m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}
+        <button className="table-action delete" disabled={false} onClick={() => {
+          if (window.confirm('Permanently delete this message? It will also disappear from the client portal.'))
+            void run(() => teamRequest(keyValue, '/messages/' + m.id, 'DELETE'), 'Message deleted.');
+        }}>Delete message</button>
+      </div>)}
+      <TeamMessageComposer key={project.id} onSend={(text, image) => run(
+        () => teamRequest(keyValue, '/projects/' + project.id + '/messages', 'POST', { text, image }), 'Message sent.')} />
+    </div>}
+  </section>;
+}
+
 function TableAction({ kind, label, onClick, disabled }: {
   kind: 'edit' | 'delete' | 'status'; label: string; onClick: () => void; disabled?: boolean;
 }) {
@@ -474,7 +544,7 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
 export function TeamConsole({ clientId }: { clientId?: string }) {
   const [keyValue, setKeyValue] = useState('');
   const [workspace, setWorkspace] = useState<TeamWorkspace | null>(null);
-  const [section, setSection] = useState<'projects' | 'clients' | 'client' | 'create'>('projects');
+  const [section, setSection] = useState<'projects' | 'clients' | 'messages' | 'client' | 'create'>('projects');
   const [clientSearch, setClientSearch] = useState('');
   const [editingClient, setEditingClient] = useState('');
   const [editingProject, setEditingProject] = useState('');
@@ -520,6 +590,7 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
     finally { setBusy(false); }
   };
   if (!workspace) return <TeamLogin signIn={signIn} />;
+  const unreadCount = workspace.messages.filter(m => m.author === 'You' && !workspace.teamReadMessageIds.includes(m.id)).length;
   const project = workspace.projects.find(p => p.id === selected);
   const loginYears = [...new Set(workspace.users.map(u => loginDateKey(u.lastLoginAt).slice(0, 4)).filter(Boolean))].sort().reverse();
   const matchingClients = workspace.users.filter(u => {
@@ -555,9 +626,11 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
         onBack={() => setSection('clients')} onProject={id => { setSelected(id); setSection('projects'); window.location.hash = '/team'; }}
         onChanged={() => { void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} /> : <>
       <div className="page-heading"><div><p className="eyebrow">Webshoot Inc.</p><h1>Team workspace</h1><p className="subtitle">Manage client accounts and projects.</p></div><span className={'live-status ' + (connected ? 'live' : 'reconnecting')} role="status">{connected ? 'Auto-refresh on' : 'Refresh interrupted'}</span></div>
-      <div className="filters">{(['projects', 'clients', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setNotice(''); setError(''); setChangingStatus(''); setEditingProject(''); setEditingClient(''); }}>{['Projects', 'Clients', 'Create client', 'Create project'][i]}</button>)}</div>
+      <div className="filters">{(['projects', 'clients', 'messages', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setNotice(''); setError(''); setChangingStatus(''); setEditingProject(''); setEditingClient(''); }}>{['Projects', 'Clients', 'Messages', 'Create client', 'Create project'][i]} {s === 'messages' && unreadCount > 0 && <span className="unread-count">{unreadCount}</span>}</button>)}</div>
+      {unreadCount > 0 && section !== 'messages' && <div className="inbox-alert" role="status">You have {unreadCount} new {unreadCount === 1 ? 'message' : 'messages'}. <button className="text-link" onClick={() => setSection('messages')}>Open messages →</button></div>}
       {busy && <p role="status">Saving…</p>}{notice && <p className="success-text" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
       {section === 'client' && <CreateClient keyValue={keyValue} run={run} />}
+      {section === 'messages' && <TeamInbox workspace={workspace} keyValue={keyValue} run={run} />}
       {section === 'clients' && <section className="panel team-project-list">
         <h2>Clients ({workspace.users.length})</h2>
         <details className="project-search" open={!!(clientSearch || loginYear || loginDate) || undefined}>
@@ -573,25 +646,15 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
         </details>
         {!workspace.users.length && <p className="muted">No clients yet. Use Create client to add one.</p>}
         {!!matchingClients.length && <div className="client-table-wrap"><table className="client-table">
-          <thead><tr><th>Client</th><th>Last login</th><th>Project</th><th>Project actions</th><th>Client actions</th></tr></thead>
-          <tbody>{matchingClients.map(u => {
-            const projects = workspace.projects.filter(p => p.userId === u.id);
-            const rows = projects.length ? projects : [null];
-            return <React.Fragment key={u.id}>
-              {rows.map((p, index) => <tr key={p?.id ?? 'empty'} className="client-table-row">
-                {index === 0 && <><td rowSpan={rows.length}><a className="text-link" href={'#/team/clients/' + encodeURIComponent(u.id)}><strong>{u.name}</strong></a><small>{u.email}</small></td>
-                  <td rowSpan={rows.length}><small>{loginDateLabel(u.lastLoginAt)}</small></td></>}
-                <td>{p ? <button className="text-link" onClick={() => { setSelected(p.id); setSection('projects'); }}>{p.name} →</button> : <small>No projects</small>}
-                  {p && <><TeamStatus status={p.status} /><small>Target · {formatDate(p.target)}</small></>}</td>
-                  <td>{p && <div className="table-actions"><TableAction kind="edit" label="Edit" disabled={busy} onClick={() => { setChangingStatus(''); setEditingClient(''); setEditingProject(current => current === p.id ? '' : p.id); }} />
-                  <TableAction kind="status" label="Change status" disabled={busy} onClick={() => { setEditingClient(''); setEditingProject(''); setChangingStatus(current => current === p.id ? '' : p.id); }} />
-                  <TableAction kind="delete" label="Delete" disabled={busy} onClick={() => void removeProject(p.id, p.name)} /></div>}</td>
-                {index === 0 && <td rowSpan={rows.length}><div className="table-actions">
-                  <TableAction kind="edit" label="Edit client" disabled={busy} onClick={() => { setChangingStatus(''); setEditingProject(''); setEditingClient(current => current === u.id ? '' : u.id); }} />
-                  <TableAction kind="delete" label="Delete client" disabled={busy} onClick={() => void removeClient(u.id, u.name)} /></div></td>}
-              </tr>)}
-            </React.Fragment>;
-          })}</tbody>
+          <thead><tr><th>Client</th><th>Last login</th><th>Projects</th><th>Actions</th></tr></thead>
+          <tbody>{matchingClients.map(u => <ClientTableRow key={u.id} client={u}
+            projects={workspace.projects.filter(p => p.userId === u.id)} busy={busy}
+            onProject={id => { setSelected(id); setSection('projects'); }}
+            onEditProject={id => { setChangingStatus(''); setEditingClient(''); setEditingProject(id); }}
+            onStatus={id => { setEditingClient(''); setEditingProject(''); setChangingStatus(id); }}
+            onDeleteProject={(id, name) => void removeProject(id, name)}
+            onEditClient={() => { setChangingStatus(''); setEditingProject(''); setEditingClient(u.id); }}
+            onDeleteClient={() => void removeClient(u.id, u.name)} />)}</tbody>
         </table></div>}
         {workspace.users.filter(u => u.id === editingClient).map(u => <EditPanel key={u.id} title={'Edit client · ' + u.name} onClose={() => setEditingClient('')}>
           <ClientEditor client={u} keyValue={keyValue} onCancel={() => setEditingClient('')}

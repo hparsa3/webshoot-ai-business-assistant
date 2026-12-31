@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from .database import get_db, SessionLocal
 from .models import InquiryRecord
 from .portal_events import event_stream, snapshot
-from .portal_models import MessageImage, MessageRead, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser, ProjectBooking
+from .portal_models import MessageImage, MessageRead, TeamMessageRead, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser, ProjectBooking
 from .booking import booking_start, booking_zone_name, booking_data, lock_booking_schedule
 from .portal_security import hash_password, token_hash, verify_password
 from .project_status import change_project_status
@@ -497,7 +497,31 @@ def staff_workspace(db: Session = Depends(get_db)):
         "projects": [{**project_data(project, db), "userId": project.user_id,
                       "createdAt": utc_timestamp(project.created_at)} for project in projects],
         "messages": [message_data(m, image_ids) for m in messages],
+        "teamReadMessageIds": list(db.scalars(select(TeamMessageRead.message_id)).all()),
     }
+
+
+@staff.post("/messages/{message_id}/read")
+def mark_team_message_read(message_id: str, db: Session = Depends(get_db)):
+    message = db.scalar(select(PortalMessage).where(PortalMessage.id == message_id).with_for_update())
+    if not message:
+        raise HTTPException(404, "Message not found.")
+    if not db.get(TeamMessageRead, message_id):
+        db.add(TeamMessageRead(message_id=message_id))
+        db.commit()
+    return {"status": "read"}
+
+
+@staff.delete("/messages/{message_id}")
+def delete_team_message(message_id: str, db: Session = Depends(get_db)):
+    message = db.scalar(select(PortalMessage).where(PortalMessage.id == message_id).with_for_update())
+    if not message:
+        raise HTTPException(404, "Message not found.")
+    for model in (MessageImage, MessageRead, TeamMessageRead):
+        db.execute(delete(model).where(model.message_id == message_id))
+    db.delete(message)
+    db.commit()
+    return {"status": "deleted"}
 
 
 @staff.get("/clients/{client_id}")

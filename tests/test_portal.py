@@ -178,6 +178,25 @@ class PortalTests(unittest.TestCase):
         with self.sessions() as db:
             self.assertIsNone(db.get(MessageImage, message["id"]))
 
+    def test_team_inbox_read_and_delete(self):
+        self.client.post("/portal-api/login", headers=self.headers, json={
+            "email": "a@example.com", "password": "test-password-123",
+        })
+        message = self.client.post("/portal-api/projects/pa/messages", headers=self.headers, json={
+            "text": "Please review", "image": base64.b64encode(b"\x89PNG\r\n\x1a\nimage").decode(),
+        }).json()
+        path = "/portal-admin/messages/" + message["id"]
+        admin = {"X-Admin-Key": "test-admin-key-for-tests"}
+        self.assertEqual(self.client.post(path + "/read").status_code, 401)
+        with patch.dict("os.environ", {"ADMIN_API_KEY": admin["X-Admin-Key"]}):
+            self.assertEqual(self.client.post(path + "/read", headers=admin).status_code, 200)
+            self.assertEqual(self.client.post(path + "/read", headers=admin).status_code, 200)
+            workspace = self.client.get("/portal-admin/workspace", headers=admin).json()
+            self.assertIn(message["id"], workspace["teamReadMessageIds"])
+            self.assertEqual(self.client.delete(path, headers=admin).status_code, 200)
+            self.assertEqual(self.client.delete(path, headers=admin).status_code, 404)
+        self.assertEqual(self.client.get("/portal-api/messages/" + message["id"] + "/image").status_code, 404)
+
     def test_portal_entry_is_not_cached(self):
         response = self.client.get("/portal/")
         self.assertEqual(response.status_code, 200)

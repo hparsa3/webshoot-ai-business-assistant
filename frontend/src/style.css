@@ -240,6 +240,23 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .client-table td { font-size: 14px; overflow-wrap: anywhere; }
 .client-table td small { display: block; margin-top: 4px; }
 .client-table td .text-link { border: 0; background: transparent; font-weight: 700; padding: 3px 0; }
+.client-table td select { max-width: 190px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); }
+.row-actions { display: inline-block; text-align: left; }
+.row-actions summary { cursor: pointer; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--white); }
+.row-actions > div { display: grid; gap: 4px; margin-top: 6px; }
+.row-actions button { background: transparent; border: 0; text-align: left; padding: 6px; color: var(--ink); }
+.row-actions button:hover { background: #f0ece2; }
+.row-actions .danger-text { color: #a32c29; }
+.unread-count { display: inline-flex; align-items: center; justify-content: center; padding: 2px 8px; border-radius: 20px; background: #a32c29; color: white; font-size: 12px; font-weight: 700; }
+.inbox-alert { padding: 12px 16px; border: 1px solid #e4cb91; background: #f7ead0; border-radius: 8px; margin-bottom: 16px; }
+.inbox-alert button { border: 0; background: none; text-decoration: underline; color: inherit; }
+.inbox-threads { display: grid; gap: 6px; }
+.inbox-thread { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; padding: 12px; background: transparent; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); }
+.inbox-thread span:first-child, .inbox-message > div { display: grid; gap: 3px; }
+.inbox-thread.chosen { background: #f0ece2; }
+.inbox-detail { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; max-width: 780px; }
+.inbox-message { padding: 14px 0; border-bottom: 1px solid var(--line); margin-bottom: 12px; overflow-wrap: anywhere; }
+.inbox-message p { white-space: pre-wrap; }
 .table-actions { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px; }
 .table-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); color: #393b35; font-size: 13px; font-weight: 600; line-height: 1; white-space: nowrap; }
 .table-action svg { flex: 0 0 16px; }
