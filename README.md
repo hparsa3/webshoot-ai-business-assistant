@@ -151,7 +151,7 @@ Clients can provide a preferred booking date and time together. In the team work
 
 ## Teaser review and manual payments
 
-In the team workspace, open a project and use **Teaser review & delivery** to upload an MP4 (up to 100 MB), enter the amount and select a three-letter currency code such as USD or CAD. The server creates a watermarked preview using FFmpeg. The original remains private in the database.
+In the team workspace, open a project and use **Teaser review & delivery** to upload an MP4, enter the amount and select a three-letter currency code such as USD or CAD. New uploads are stored in 1 MiB database chunks and streamed for playback and download. There is no application-defined file-size limit. Available database and temporary disk space, hosting request limits and connection duration still apply. The server creates a watermarked preview using FFmpeg. The original remains private in the database.
 
 The client opens **Teaser reviews**, watches the preview, and can request changes or approve it. Feedback is saved in the project conversation and shown to the team. Upload a revised video as a new teaser after changes. Approval opens a payment details page showing the amount, currency, reference and transfer address. The default address is `webshootco@gmail.com`.
 

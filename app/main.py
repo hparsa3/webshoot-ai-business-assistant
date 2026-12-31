@@ -14,7 +14,7 @@ from fastapi.security import APIKeyHeader
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import inspect, select, text
+from sqlalchemy import BigInteger, inspect, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -93,6 +93,15 @@ def ensure_portal_inquiry_link(connection):
     connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_portal_projects_inquiry_id ON portal_projects (inquiry_id)"))
 
 
+def ensure_teaser_size_columns(connection):
+    if connection.dialect.name != "postgresql":
+        return
+    columns = {column["name"]: column["type"] for column in inspect(connection).get_columns("teaser_reviews")}
+    for name in ("original_size", "preview_size"):
+        if not isinstance(columns[name], BigInteger):
+            connection.execute(text(f"ALTER TABLE teaser_reviews ALTER COLUMN {name} TYPE BIGINT"))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -100,6 +109,7 @@ async def lifespan(_: FastAPI):
         ensure_portal_login_column(connection)
         ensure_portal_project_date_column(connection)
         ensure_portal_inquiry_link(connection)
+        ensure_teaser_size_columns(connection)
         columns = {column["name"] for column in inspect(connection).get_columns("inquiries")}
         for name, sql_type in (("draft_reply", "TEXT"), ("booking_date", "DATE"), ("booking_time", "TIME")):
             if name not in columns:

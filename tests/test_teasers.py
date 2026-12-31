@@ -17,6 +17,7 @@ from app.main import app
 from app.portal_models import PortalProject, PortalUser, PortalMessage
 from app.portal_security import hash_password
 from app.teaser_models import TeaserReview
+from app.media_chunks import CHUNK_SIZE, add_chunk
 
 
 class TeaserTests(unittest.TestCase):
@@ -113,6 +114,26 @@ class TeaserTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             process.assert_called_once()
         self.assertEqual(response.json()["status"], "processing")
+
+    def test_chunked_upload_preview_and_download(self):
+        video = b"0000ftypisom" + b"x" * (CHUNK_SIZE + 100)
+        path = "/portal-admin/projects/pa/teasers?title=Large&amount=25&currency=USD"
+        with patch("app.teaser_api.make_preview"):
+            result = self.client.post(path, headers=self.admin, content=video)
+        self.assertEqual(result.status_code, 200)
+        review_id = result.json()["id"]
+        with self.sessions() as db:
+            review = db.get(TeaserReview, review_id)
+            self.assertEqual(review.original_size, len(video))
+            self.assertEqual(review.original, b"")
+            add_chunk(db, review_id, "preview", 0, b"p" * CHUNK_SIZE)
+            add_chunk(db, review_id, "preview", 1, b"tail")
+            review.preview_size, review.status = CHUNK_SIZE + 4, "paid"
+            db.commit()
+        self.login("a@example.com")
+        preview = self.client.get(f"/portal-api/teasers/{review_id}/preview", headers={"Range": f"bytes={CHUNK_SIZE-2}-"})
+        self.assertEqual((preview.status_code, preview.content), (206, b"pptail"))
+        self.assertEqual(self.client.get(f"/portal-api/teasers/{review_id}/download").content, video)
 
 
 if __name__ == "__main__":

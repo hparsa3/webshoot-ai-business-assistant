@@ -7,12 +7,14 @@ from decimal import Decimal
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .database import get_db
 from .mail import send_mail
+from .media_chunks import CHUNK_SIZE, add_chunk, has_chunks, read_chunks
 from .portal_api import current_user, mutation_guard, utc_timestamp
 from .portal_models import PortalMessage, PortalProject, PortalUpdate, PortalUser
 from .teaser_media import make_preview
@@ -20,7 +22,6 @@ from .teaser_models import TeaserReview
 
 router = APIRouter(prefix="/portal-api", tags=["teaser review"])
 staff = APIRouter(prefix="/portal-admin", tags=["team teasers"])
-MAX_VIDEO = 100 * 1024 * 1024
 TRANSFER_EMAIL = os.getenv("TRANSFER_EMAIL", "webshootco@gmail.com")
 
 
@@ -82,24 +83,34 @@ async def upload(project_id: str, request: Request, tasks: BackgroundTasks,
         raise HTTPException(404, "Project not found.")
     if not re.fullmatch(r"[A-Z]{3}", currency) or not title.strip():
         raise HTTPException(400, "Enter a title and a three-letter uppercase currency code.")
-    length = request.headers.get("content-length")
-    if length:
-        try:
-            size = int(length)
-        except ValueError:
-            raise HTTPException(400, "Invalid content length.")
-        if size < 0 or size > MAX_VIDEO:
-            raise HTTPException(413, "Video must be 100 MB or smaller.")
-    content = bytearray()
-    async for chunk in request.stream():
-        if len(content) + len(chunk) > MAX_VIDEO:
-            raise HTTPException(413, "Video must be 100 MB or smaller.")
-        content.extend(chunk)
-    if len(content) < 12 or content[4:8] != b"ftyp":
-        raise HTTPException(415, "Upload an MP4 video.")
     r = TeaserReview(project_id=project_id, title=title.strip(), filename="teaser.mp4",
-                     amount=amount, currency=currency, original=bytes(content), original_size=len(content))
+                     amount=amount, currency=currency, original=b"", original_size=0)
     db.add(r)
+    db.flush()
+    buffer = bytearray()
+    position, size = 0, 0
+    try:
+        async for incoming in request.stream():
+            view = memoryview(incoming)
+            size += len(view)
+            while view:
+                take = min(CHUNK_SIZE - len(buffer), len(view))
+                buffer.extend(view[:take])
+                view = view[take:]
+                if len(buffer) == CHUNK_SIZE:
+                    if position == 0 and buffer[4:8] != b"ftyp":
+                        raise HTTPException(415, "Upload an MP4 video.")
+                    add_chunk(db, r.id, "original", position, bytes(buffer))
+                    position += 1
+                    buffer.clear()
+        if position == 0 and (len(buffer) < 12 or buffer[4:8] != b"ftyp"):
+            raise HTTPException(415, "Upload an MP4 video.")
+        if buffer:
+            add_chunk(db, r.id, "original", position, bytes(buffer))
+    except BaseException:
+        db.rollback()
+        raise
+    r.original_size = size
     db.commit()
     db.refresh(r)
     tasks.add_task(make_preview, r.id)
@@ -168,15 +179,24 @@ def preview(review_id: str, request: Request, user: PortalUser = Depends(current
             return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
         code = 206
         headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    if has_chunks(db, r.id, "preview"):
+        headers["Content-Length"] = str(end - start + 1)
+        return StreamingResponse(read_chunks(db, r.id, "preview", start, end), status_code=code,
+                                 media_type="video/mp4", headers=headers)
     data = db.scalar(select(func.substr(TeaserReview.preview, start + 1, end - start + 1))
                      .where(TeaserReview.id == r.id))
     return Response(content=data, status_code=code, media_type="video/mp4", headers=headers)
 
 
-def download_response(r: TeaserReview) -> Response:
-    return Response(content=r.original, media_type="video/mp4", headers={
+def download_response(r: TeaserReview, db: Session) -> Response:
+    headers = {
         "Content-Disposition": 'attachment; filename="teaser.mp4"',
-        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    if has_chunks(db, r.id, "original"):
+        headers["Content-Length"] = str(r.original_size)
+        return StreamingResponse(read_chunks(db, r.id, "original", 0, r.original_size - 1),
+                                 media_type="video/mp4", headers=headers)
+    return Response(content=r.original, media_type="video/mp4", headers=headers)
 
 
 @router.get("/teasers/{review_id}/download")
@@ -184,7 +204,7 @@ def download(review_id: str, user: PortalUser = Depends(current_user), db: Sessi
     r = own_review(db, review_id, user)
     if r.status != "paid":
         raise HTTPException(403, "Payment has not been confirmed.")
-    return download_response(r)
+    return download_response(r, db)
 
 
 def send_email(to: str, title: str, url: str) -> bool:
@@ -231,5 +251,5 @@ def delivery(body: Delivery, db: Session = Depends(get_db)):
         expires = expires.replace(tzinfo=timezone.utc)
     if not r or r.status != "paid" or not expires or expires <= datetime.now(timezone.utc):
         raise HTTPException(404, "This download link is invalid or expired.")
-    return download_response(r)
+    return download_response(r, db)
 

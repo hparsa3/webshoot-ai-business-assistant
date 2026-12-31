@@ -28,8 +28,8 @@ export function TeamTeasers({ projectId, keyValue }: { projectId: string; keyVal
   async function upload(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget, data = new FormData(form), file = data.get('video');
-    if (!(file instanceof File) || !/\.mp4$/i.test(file.name) || !file.size || file.size > 100 * 1024 * 1024) {
-      setError('Choose an MP4 up to 100 MB.'); return;
+    if (!(file instanceof File) || !/\.mp4$/i.test(file.name) || !file.size) {
+      setError('Choose a non-empty MP4 video.'); return;
     }
     const normalizedAmount = normalizeAmount(amount);
     if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(normalizedAmount) || Number(normalizedAmount) <= 0) {
@@ -64,7 +64,7 @@ export function TeamTeasers({ projectId, keyValue }: { projectId: string; keyVal
       <label className="field">Amount<input name="amount" type="text" inputMode="decimal" value={amount}
         onChange={e => setAmount(e.target.value)} placeholder="e.g. 1250.50" maxLength={14} required /></label>
       <label className="field">Currency code<input name="currency" placeholder="e.g. USD or CAD" pattern="[A-Za-z]{3}" maxLength={3} required /></label>
-      <label className="field">Original video · up to 100 MB<input name="video" type="file" accept=".mp4,video/mp4" required /></label>
+      <label className="field">Original MP4 video<input name="video" type="file" accept=".mp4,video/mp4" required /></label>
       <button className="button primary" disabled={busy}>Upload teaser</button>
     </form>
     {error && <p className="error" role="alert">{error}</p>}
