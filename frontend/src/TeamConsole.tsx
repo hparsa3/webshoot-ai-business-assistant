@@ -73,7 +73,19 @@ function StatusEditor({ project, keyValue, onSaved, onCancel }: {
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError('');
     try {
-      await teamRequest(keyValue, '/projects/' + encodeURIComponent(project.id) + '/status', 'PATCH', { status });
+      const path = '/projects/' + encodeURIComponent(project.id);
+      try {
+        await teamRequest(keyValue, path + '/status', 'PATCH', { status });
+      } catch (err) {
+        // A previous server version may only expose the project settings endpoint.
+        if (!(err instanceof Error) || !['Not Found', 'The request could not be completed (HTTP 404).'].includes(err.message)) throw err;
+        const workspace = await teamRequest<TeamWorkspace>(keyValue, '/workspace');
+        const current = workspace.projects.find(p => p.id === project.id);
+        if (!current) throw new Error('Project no longer exists. Refresh the workspace.');
+        await teamRequest(keyValue, path, 'PATCH', {
+          status, target: current.target, milestone: current.milestone,
+        });
+      }
       onSaved();
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not change status.'); }
     finally { setBusy(false); }
