@@ -75,6 +75,13 @@ class MessageRead(Base):
     read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class MessageImage(Base):
+    __tablename__ = "portal_message_images"
+    message_id: Mapped[str] = mapped_column(ForeignKey("portal_messages.id", ondelete="CASCADE"), primary_key=True)
+    media_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    content: Mapped[bytes] = deferred(mapped_column(LargeBinary, nullable=False))
+
+
 class PortalAttachment(Base):
     __tablename__ = "portal_attachments"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

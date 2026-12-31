@@ -1,5 +1,7 @@
 import unittest
 import asyncio
+import base64
+from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
@@ -11,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app, ensure_portal_login_column, ensure_portal_project_date_column, ensure_portal_inquiry_link
 from app.models import InquiryRecord
-from app.portal_models import PortalMessage, PortalProject, PortalSession, PortalUser
+from app.portal_models import MessageImage, PortalMessage, PortalProject, PortalSession, PortalUser
 from app.portal_security import hash_password, token_hash
 from app.portal_events import event_stream, snapshot
 
@@ -56,6 +58,8 @@ class PortalTests(unittest.TestCase):
             engine.dispose()
 
     def setUp(self):
+        self.attempts = patch("app.portal_api._attempts", OrderedDict())
+        self.attempts.start()
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         Base.metadata.create_all(self.engine)
         self.sessions = sessionmaker(bind=self.engine)
@@ -84,6 +88,7 @@ class PortalTests(unittest.TestCase):
     def tearDown(self):
         self.client.close()
         app.dependency_overrides.pop(get_db, None)
+        self.attempts.stop()
         self.engine.dispose()
 
     def test_notification_read_receipts_are_scoped_and_persistent(self):
@@ -140,6 +145,38 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(self.client.get("/portal-api/workspace").json()["projects"], [])
         with self.sessions() as db:
             self.assertIsNotNone(db.get(PortalProject, "pb"))
+
+    def test_message_image_is_private_and_deleted_with_project(self):
+        self.client.post("/portal-api/login", headers=self.headers, json={
+            "email": "a@example.com", "password": "test-password-123"
+        })
+        png = b"\x89PNG\r\n\x1a\n" + b"test"
+        encoded = base64.b64encode(png).decode()
+        response = self.client.post("/portal-api/projects/pa/messages", headers=self.headers,
+                                    json={"text": "Reference photo", "image": encoded})
+        self.assertEqual(response.status_code, 201)
+        message = response.json()
+        self.assertTrue(message["hasImage"])
+        image_path = "/portal-api/messages/" + message["id"] + "/image"
+        self.assertEqual(self.client.get(image_path).content, png)
+        self.assertTrue(self.client.get("/portal-api/workspace").json()["messages"][0]["hasImage"])
+        invalid = self.client.post("/portal-api/projects/pa/messages", headers=self.headers,
+                                   json={"text": "Bad", "image": base64.b64encode(b"<svg/>").decode()})
+        self.assertEqual(invalid.status_code, 422)
+        self.client.post("/portal-api/logout", headers=self.headers)
+        self.client.post("/portal-api/login", headers=self.headers, json={
+            "email": "b@example.com", "password": "test-password-456"
+        })
+        self.assertEqual(self.client.get(image_path).status_code, 404)
+        self.assertEqual(self.client.get("/portal-admin/messages/" + message["id"] + "/image").status_code, 401)
+        with patch.dict("os.environ", {"ADMIN_API_KEY": "test-admin-key-for-tests"}):
+            result = self.client.get("/portal-admin/messages/" + message["id"] + "/image",
+                                     headers={"X-Admin-Key": "test-admin-key-for-tests"})
+            self.assertEqual(result.content, png)
+            self.assertEqual(self.client.delete("/portal-admin/projects/pa",
+                                                headers={"X-Admin-Key": "test-admin-key-for-tests"}).status_code, 204)
+        with self.sessions() as db:
+            self.assertIsNone(db.get(MessageImage, message["id"]))
 
     def test_logout_revokes_session_and_clears_cookie(self):
         login = self.client.post("/portal-api/login", headers=self.headers, json={
@@ -244,6 +281,25 @@ class PortalTests(unittest.TestCase):
             self.assertEqual(self.client.delete("/portal-admin/projects/pa/booking", headers=headers).status_code, 200)
             self.assertEqual(self.client.post("/inquiries", json=inquiry).status_code, 201)
             self.assertEqual(self.client.post("/portal-admin/projects/pb/booking", headers=headers, json=booking).status_code, 200)
+
+    def test_status_change_is_staff_only_and_visible_to_client(self):
+        with patch.dict("os.environ", {"ADMIN_API_KEY": "test-admin-key-for-tests"}), patch("app.portal_api._attempts", OrderedDict()):
+            admin = {"X-Admin-Key": "test-admin-key-for-tests"}
+            path = "/portal-admin/projects/pa/status"
+            self.assertEqual(self.client.patch(path, json={"status": "In progress"}).status_code, 401)
+            self.assertEqual(self.client.patch(path, headers=admin, json={"status": "Confirmed"}).status_code, 422)
+            response = self.client.patch(path, headers=admin, json={"status": "In progress"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["updates"][0]["title"], "Project status changed")
+            login = self.client.post("/portal-api/login", headers=self.headers, json={
+                "email": "a@example.com", "password": "test-password-123"
+            })
+            self.assertEqual(login.status_code, 200)
+            project = self.client.get("/portal-api/workspace").json()["projects"][0]
+            self.assertEqual(project["status"], "In progress")
+            self.assertEqual(project["updates"][0]["detail"], "Planning → In progress")
+            self.client.patch(path, headers=admin, json={"status": "In progress"})
+            self.assertEqual(len(self.client.get("/portal-api/workspace").json()["projects"][0]["updates"]), 1)
 
     def test_staff_provisioning_and_updates(self):
         with patch.dict("os.environ", {"ADMIN_API_KEY": "test-admin-key-for-tests"}):

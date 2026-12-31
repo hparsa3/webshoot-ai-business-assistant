@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Icon } from './icons';
 import { formatDate, serviceLabel, services, statuses } from './data';
 import type { FileStatus, Message, PortalFile, Project, Service, Status } from './data';
-import { submitInquiry, portalRequest, PortalError, uploadProjectFile } from './api';
+import { submitInquiry, portalRequest, PortalError, uploadProjectFile, encodeMessageImage } from './api';
 import type { PortalUser, Workspace } from './api';
 import { TeamConsole } from './TeamConsole';
 import { TeaserReviews, DeliveryPage } from './TeaserReview';
@@ -115,6 +115,7 @@ function Projects({ projects, onChange, onDelete }: {
         <button className="button secondary compact" onClick={() => { setSearch(''); setDate(''); setAmount(''); setFilter('All projects'); }}>Clear filters</button>
       </div>
     </details>
+    <StatusKey />
     {error && <p className="error" role="alert">{error}</p>}
     {visible.length ? <div className="client-project-list">{visible.map(p => <section className="panel client-project-item" key={p.id}>
       <div className="client-project-row">
@@ -130,7 +131,7 @@ function Projects({ projects, onChange, onDelete }: {
         <div className="actions"><button className="button primary compact" disabled={busy}>Save</button>
           <button type="button" className="button secondary compact" onClick={() => setEditing('')}>Cancel</button></div>
       </form>}
-    </section>)}</div> : <Empty title="No matching projects" text="Change the filters or start a new project." />}<StatusKey />
+    </section>)}</div> : <Empty title="No matching projects" text="Change the filters or start a new project." />}
   </>;
 }
 function UploadForm({ projectId, upload }: { projectId: string; upload: (id: string, file: File, progress: (n: number) => void) => Promise<void> }) {
@@ -193,17 +194,41 @@ function FilePreview({ file, close }: { file: PortalFile; close: () => void }) {
     <div className="actions"><a className="button primary" href={'/portal-api/files/' + encodeURIComponent(file.id) + '/download'}><Icon name="download" size={16} /> Download file</a></div>
   </dialog>;
 }
-function Messages({ projects, messages, id, send }: { projects: Project[]; messages: Message[]; id?: string; send: (id: string, text: string) => Promise<boolean> }) {
+function Messages({ projects, messages, id, send }: { projects: Project[]; messages: Message[]; id?: string; send: (id: string, text: string, image?: string) => Promise<boolean> }) {
   const [draft, setDraft] = useState('');
+  const [image, setImage] = useState<File | null>(null);
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const project = projects.find(p => p.id === id);
-  useEffect(() => setDraft(''), [id]);
-  if (!project) return <><Heading eyebrow="Workspace" title="Messages" subtitle="Conversations with your project team." /><div className="file-list">{projects.map(p => {
+  useEffect(() => { setDraft(''); setImage(null); setSearch(''); setError(''); }, [id]);
+  const query = search.trim().toLowerCase();
+  const searchField = <label className="field">Search messages<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Project name or message text" /></label>;
+  if (!project) return <><Heading eyebrow="Workspace" title="Messages" subtitle="Conversations with your project team." />{searchField}<div className="file-list">{projects.filter(p =>
+    p.name.toLowerCase().includes(query) || messages.some(m => m.projectId === p.id && m.text.toLowerCase().includes(query))
+  ).map(p => {
     const last = messages.filter(m => m.projectId === p.id).slice(-1)[0];
     return <a className="file-row" key={p.id} href={'#/messages/' + p.id}><span className="square-icon"><Icon name="message" /></span><span className="file-info"><strong>{p.name}</strong><small>{last?.text ?? 'Start a conversation'}</small></span><Icon name="arrow" /></a>;
   })}</div></>;
-  return <><a className="back-link" href="#/messages"><Icon name="back" size={16} /> All conversations</a><Heading eyebrow="Messages" title={project.name} subtitle="Project conversation" />
-    <section className="panel conversation">{messages.filter(m => m.projectId === project.id).map(m => <div key={m.id} className={'bubble ' + (m.author === 'You' ? 'mine' : '')}><strong>{m.author}</strong><p>{m.text}</p><small>{m.time}</small></div>)}
-      <form onSubmit={async e => { e.preventDefault(); if (draft.trim()) { const ok = await send(project.id, draft.trim()); if (ok) setDraft(''); } }}><label className="field">Your message<textarea value={draft} maxLength={2000} onChange={e => setDraft(e.target.value)} required placeholder="Write a message…" /></label><button className="button primary" disabled={!draft.trim()}>Send message <Icon name="arrow" size={16} /></button></form>
+  return <><a className="back-link" href="#/messages"><Icon name="back" size={16} /> All conversations</a><Heading eyebrow="Messages" title={project.name} subtitle="Project conversation" />{searchField}
+    <section className="panel conversation">{messages.filter(m => m.projectId === project.id && (m.text.toLowerCase().includes(query) || m.author.toLowerCase().includes(query))).map(m => <div key={m.id} className={'bubble ' + (m.author === 'You' ? 'mine' : '')}><strong>{m.author}</strong><p>{m.text}</p>
+      {m.hasImage && <a href={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} target="_blank" rel="noreferrer"><img className="message-image" src={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} alt="Message attachment" /></a>}<small>{m.time}</small></div>)}
+      <form onSubmit={async e => {
+        e.preventDefault(); if (sending || (!draft.trim() && !image)) return;
+        setSending(true); setError('');
+        try {
+          const encoded = image ? await encodeMessageImage(image) : undefined;
+          if (await send(project.id, draft.trim(), encoded)) {
+            setDraft(''); setImage(null); if (fileInput.current) fileInput.current.value = '';
+          }
+        } catch (err) { setError(err instanceof Error ? err.message : 'Could not attach image.'); }
+        finally { setSending(false); }
+      }}><label className="field">Your message<textarea value={draft} maxLength={2000} onChange={e => setDraft(e.target.value)} placeholder="Write a message…" /></label>
+        <label className="field">Attach an image (PNG or JPEG, up to 5 MB)<input ref={fileInput} type="file" accept="image/png,image/jpeg" onChange={e => { setImage(e.target.files?.[0] ?? null); setError(''); }} /></label>
+        {image && <button className="button secondary compact" type="button" onClick={() => { setImage(null); if (fileInput.current) fileInput.current.value = ''; }}>Remove image</button>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="button primary" disabled={sending || (!draft.trim() && !image)}>{sending ? 'Sending…' : 'Send message'} <Icon name="arrow" size={16} /></button></form>
     </section></>;
 }
 function RequestForm({ user }: { user: PortalUser }) {
@@ -340,9 +365,9 @@ function App() {
       signingOut.current = false; setLogoutBusy(false);
     }
   }
-  async function send(projectId: string, text: string): Promise<boolean> {
+  async function send(projectId: string, text: string, image?: string): Promise<boolean> {
     try {
-      const message = await portalRequest<Message>('/projects/' + projectId + '/messages', 'POST', { text });
+      const message = await portalRequest<Message>('/projects/' + projectId + '/messages', 'POST', { text, image });
       setWorkspace(old => old ? { ...old, messages: [...old.messages, message] } : old);
       setNotice('Message saved.');
       return true;

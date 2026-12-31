@@ -1,4 +1,6 @@
 import secrets
+import base64
+import binascii
 import os
 from pathlib import PurePosixPath
 from urllib.parse import quote
@@ -18,9 +20,10 @@ from sqlalchemy.orm import Session
 from .database import get_db, SessionLocal
 from .models import InquiryRecord
 from .portal_events import event_stream, snapshot
-from .portal_models import MessageRead, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser, ProjectBooking
+from .portal_models import MessageImage, MessageRead, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser, ProjectBooking
 from .booking import booking_start, booking_zone_name, booking_data, lock_booking_schedule
 from .portal_security import hash_password, token_hash, verify_password
+from .project_status import change_project_status
 
 router = APIRouter(prefix="/portal-api", tags=["client portal"])
 staff = APIRouter(prefix="/portal-admin", tags=["portal staff"])
@@ -105,6 +108,37 @@ class UpdateCreate(BaseModel):
 
 class MessageCreate(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
+
+
+class ClientMessageCreate(BaseModel):
+    text: str = Field(default="", max_length=2000)
+    image: str | None = Field(default=None, max_length=6990508)
+
+
+def decode_message_image(encoded: str) -> tuple[str, bytes]:
+    try:
+        content = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(422, "Invalid image.") from None
+    if not content or len(content) > 5 * 1024 * 1024:
+        raise HTTPException(422, "Image must be 5 MB or smaller.")
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png", content
+    if content.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg", content
+    raise HTTPException(422, "Choose a PNG or JPEG image.")
+
+
+def message_data(message: PortalMessage, image_ids: set[str]) -> dict:
+    return {"id": message.id, "projectId": message.project_id, "author": message.author,
+            "text": message.text, "time": message.created_at.isoformat(), "hasImage": message.id in image_ids}
+
+
+def message_image_response(image: MessageImage | None) -> Response:
+    if not image:
+        raise HTTPException(404, "Image not found.")
+    return Response(image.content, media_type=image.media_type,
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 def mutation_guard(request: Request) -> None:
@@ -291,6 +325,9 @@ def workspace(user: PortalUser = Depends(current_user), db: Session = Depends(ge
     files = db.scalars(select(PortalAttachment).where(PortalAttachment.project_id.in_(ids))
                        .order_by(PortalAttachment.created_at.desc())).all() if ids else []
     read_ids = db.scalars(select(MessageRead.message_id).where(MessageRead.user_id == user.id)).all()
+    image_ids = set(db.scalars(select(MessageImage.message_id).join(
+        PortalMessage, MessageImage.message_id == PortalMessage.id
+    ).where(PortalMessage.project_id.in_(ids))).all()) if ids else set()
     prices = {}
     if ids:
         reviews = db.scalars(select(TeaserReview).where(
@@ -302,8 +339,7 @@ def workspace(user: PortalUser = Depends(current_user), db: Session = Depends(ge
                 {**project_data(p, db), "price": prices.get(p.id)} for p in projects],
             "readMessageIds": read_ids,
             "files": [attachment_data(f) for f in files],
-            "messages": [{"id": m.id, "projectId": m.project_id, "author": m.author,
-                          "text": m.text, "time": m.created_at.isoformat()} for m in messages]}
+            "messages": [message_data(m, image_ids) for m in messages]}
 
 
 class MessageReadInput(BaseModel):
@@ -406,15 +442,34 @@ def staff_files(project_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/projects/{project_id}/messages", status_code=201, dependencies=[Depends(mutation_guard)])
-def send_message(project_id: str, data: MessageCreate, user: PortalUser = Depends(current_user),
+def send_message(project_id: str, data: ClientMessageCreate, user: PortalUser = Depends(current_user),
                  db: Session = Depends(get_db)):
     owned_project(project_id, user, db)
-    message = PortalMessage(project_id=project_id, author="You", text=data.text)
+    if not data.text.strip() and not data.image:
+        raise HTTPException(422, "Enter a message or attach an image.")
+    image = decode_message_image(data.image) if data.image else None
+    message = PortalMessage(project_id=project_id, author="You", text=data.text.strip())
     db.add(message)
+    db.flush()
+    if image:
+        db.add(MessageImage(message_id=message.id, media_type=image[0], content=image[1]))
     db.commit()
     db.refresh(message)
-    return {"id": message.id, "projectId": project_id, "author": message.author,
-            "text": message.text, "time": message.created_at.isoformat()}
+    return message_data(message, {message.id} if image else set())
+
+
+@router.get("/messages/{message_id}/image")
+def client_message_image(message_id: str, user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    message = db.scalar(select(PortalMessage).join(PortalProject, PortalMessage.project_id == PortalProject.id)
+                        .where(PortalMessage.id == message_id, PortalProject.user_id == user.id))
+    if not message:
+        raise HTTPException(404, "Image not found.")
+    return message_image_response(db.get(MessageImage, message_id))
+
+
+@staff.get("/messages/{message_id}/image")
+def staff_message_image(message_id: str, db: Session = Depends(get_db)):
+    return message_image_response(db.get(MessageImage, message_id))
 
 
 @staff.post("/users", status_code=201)
@@ -434,12 +489,12 @@ def staff_workspace(db: Session = Depends(get_db)):
     users = db.scalars(select(PortalUser).order_by(PortalUser.name)).all()
     projects = db.scalars(select(PortalProject).order_by(PortalProject.name)).all()
     messages = db.scalars(select(PortalMessage).order_by(PortalMessage.created_at)).all()
+    image_ids = set(db.scalars(select(MessageImage.message_id)).all())
     return {
         "users": [staff_user_data(user) for user in users],
         "projects": [{**project_data(project, db), "userId": project.user_id,
                       "createdAt": utc_timestamp(project.created_at)} for project in projects],
-        "messages": [{"id": m.id, "projectId": m.project_id, "author": m.author,
-                      "text": m.text, "time": m.created_at.isoformat()} for m in messages],
+        "messages": [message_data(m, image_ids) for m in messages],
     }
 
 
@@ -505,8 +560,25 @@ def edit_project(project_id: str, data: ProjectEdit, db: Session = Depends(get_d
         raise HTTPException(422, "Approve and reserve a date in the project workspace first.")
     if data.name is not None and not data.name.strip():
         raise HTTPException(422, "Enter a project name.")
-    for key, value in data.model_dump(exclude_none=True).items():
+    change_project_status(project, data.status, db)
+    for key, value in data.model_dump(exclude_none=True, exclude={"status"}).items():
         setattr(project, key, value.strip() if key == "name" else value)
+    db.commit()
+    return project_data(project, db)
+
+
+class ProjectStatusChange(BaseModel):
+    status: Status
+
+
+@staff.patch("/projects/{project_id}/status")
+def set_project_status(project_id: str, data: ProjectStatusChange, db: Session = Depends(get_db)):
+    project = db.scalar(select(PortalProject).where(PortalProject.id == project_id).with_for_update())
+    if not project:
+        raise HTTPException(404, "Project not found.")
+    if data.status == "Confirmed" and not db.get(ProjectBooking, project_id):
+        raise HTTPException(422, "Approve and reserve a date in the project workspace first.")
+    change_project_status(project, data.status, db)
     db.commit()
     return project_data(project, db)
 
@@ -523,7 +595,7 @@ def confirm_booking(project_id: str, data: BookingCreate, db: Session = Depends(
     if db.scalar(select(ProjectBooking.project_id).where(ProjectBooking.starts_at == start)):
         raise HTTPException(409, "This date and time has already been booked. Please choose another time.")
     db.add(ProjectBooking(project_id=project_id, starts_at=start, timezone_name=booking_zone_name()))
-    project.status = "Confirmed"
+    change_project_status(project, "Confirmed", db)
     try:
         db.commit()
     except IntegrityError as exc:
@@ -541,7 +613,7 @@ def release_booking(project_id: str, db: Session = Depends(get_db)):
         raise HTTPException(404, "Reservation not found")
     db.delete(booking)
     if project.status == "Confirmed":
-        project.status = "Planning"
+        change_project_status(project, "Planning", db)
     db.commit()
     return project_data(project, db)
 

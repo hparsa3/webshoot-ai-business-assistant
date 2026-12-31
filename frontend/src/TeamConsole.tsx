@@ -31,6 +31,27 @@ function activityDate(timestamp: string | null) {
   });
 }
 
+function TeamMessageImage({ id, keyValue }: { id: string; keyValue: string }) {
+  const [url, setUrl] = useState('');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let objectUrl = '';
+    const controller = new AbortController();
+    fetch('/portal-admin/messages/' + encodeURIComponent(id) + '/image', {
+      headers: { 'X-Admin-Key': keyValue }, signal: controller.signal,
+    }).then(response => {
+      if (!response.ok) throw new Error('Image unavailable');
+      return response.blob();
+    }).then(blob => {
+      if (active) { objectUrl = URL.createObjectURL(blob); setUrl(objectUrl); }
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [id, keyValue]);
+  if (failed) return <small>Image unavailable.</small>;
+  return url ? <a href={url} target="_blank" rel="noreferrer"><img className="message-image" src={url} alt="Client message attachment" /></a> : <small>Loading image…</small>;
+}
+
 function TableAction({ kind, label, onClick, disabled }: {
   kind: 'edit' | 'delete' | 'status'; label: string; onClick: () => void; disabled?: boolean;
 }) {
@@ -374,7 +395,8 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
       <button className="button primary">Publish update</button>
     </form>
     <form className="panel team-form" onSubmit={message}><h2>Message client</h2>
-      <div className="team-conversation">{messages.filter(m => m.projectId === project.id).map(m => <div className="activity" key={m.id}><span><strong>{m.author}</strong><small>{m.text}</small><time>{m.time}</time></span></div>)}</div>
+      <div className="team-conversation">{messages.filter(m => m.projectId === project.id).map(m => <div className="activity" key={m.id}><span><strong>{m.author}</strong><small>{m.text}</small>
+        {m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}<time>{m.time}</time></span></div>)}</div>
       <label className="field">Message<textarea name="text" maxLength={2000} required /></label>
       <button className="button primary">Save message</button>
     </form>

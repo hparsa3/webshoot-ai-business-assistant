@@ -17,7 +17,8 @@ from .database import get_db
 from .mail import send_mail
 from .media_chunks import CHUNK_SIZE, add_chunk, has_chunks, read_chunks
 from .portal_api import current_user, mutation_guard, utc_timestamp
-from .portal_models import (MessageRead, PortalAttachment, PortalMessage, PortalProject, PortalUpdate, PortalUser, ProjectBooking)
+from .project_status import change_project_status
+from .portal_models import (MessageImage, MessageRead, PortalAttachment, PortalMessage, PortalProject, PortalUpdate, PortalUser, ProjectBooking)
 from .booking import lock_booking_schedule
 from .teaser_media import preview_lock, wake_previews
 from .teaser_models import TeaserChunk, TeaserDriveSource, TeaserReview
@@ -206,6 +207,7 @@ def remove_project_records(project: PortalProject, db: Session, locks: ExitStack
         db.execute(delete(TeaserDriveSource).where(TeaserDriveSource.review_id.in_(review_ids)))
         db.execute(delete(TeaserReview).where(TeaserReview.id.in_(review_ids)))
     message_ids = select(PortalMessage.id).where(PortalMessage.project_id == project.id)
+    db.execute(delete(MessageImage).where(MessageImage.message_id.in_(message_ids)))
     db.execute(delete(MessageRead).where(MessageRead.message_id.in_(message_ids)))
     for model in (PortalAttachment, PortalMessage, PortalUpdate, ProjectBooking):
         db.execute(delete(model).where(model.project_id == project.id))
@@ -227,7 +229,7 @@ def feedback(review_id: str, body: Feedback, user: PortalUser = Depends(current_
     r.feedback, r.status = body.text.strip(), "changes_requested"
     project = db.get(PortalProject, r.project_id)
     if project:
-        project.status = "In progress"
+        change_project_status(project, "In progress", db)
     db.add(PortalMessage(project_id=r.project_id, author="You", text="Teaser changes requested — " + r.title + ": " + r.feedback))
     db.commit()
     return review_data(r, db)
@@ -241,7 +243,7 @@ def approve(review_id: str, user: PortalUser = Depends(current_user), db: Sessio
     r.status, r.approved_at = "approved", datetime.now(timezone.utc)
     project = db.get(PortalProject, r.project_id)
     if project and project.status != "Completed":
-        project.status = "In progress"
+        change_project_status(project, "In progress", db)
     db.add(PortalUpdate(project_id=r.project_id, title="Teaser approved", detail=r.title + " is awaiting payment confirmation."))
     db.commit()
     return review_data(r, db)
@@ -323,7 +325,7 @@ def confirm_payment(review_id: str, request: Request, db: Session = Depends(get_
     r.status, r.paid_at = "paid", datetime.now(timezone.utc)
     project = db.get(PortalProject, r.project_id)
     if project:
-        project.status = "Completed"
+        change_project_status(project, "Completed", db)
     db.add(PortalUpdate(project_id=r.project_id, title="Payment confirmed", detail=r.title + " is ready to download."))
     return issue_link(r, request, db)
 

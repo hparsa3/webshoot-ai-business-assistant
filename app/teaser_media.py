@@ -13,6 +13,7 @@ from .database import SessionLocal, engine
 from .media_chunks import CHUNK_SIZE, add_chunk, clear_chunks, has_chunks, read_chunks
 from .teaser_models import TeaserDriveSource, TeaserReview
 from .portal_models import PortalProject
+from .project_status import change_project_status
 from .drive_source import DriveImportError, import_drive_original
 
 logger = logging.getLogger(__name__)
@@ -112,7 +113,7 @@ def _make_preview(review_id: str) -> None:
                     review.preview, review.preview_size, review.status = b"", output.stat().st_size, "review"
                     project = db.get(PortalProject, review.project_id)
                     if project and project.status != "Completed":
-                        project.status = "Awaiting feedback"
+                        change_project_status(project, "Awaiting feedback", db)
                     db.commit()
     except Exception as exc:
         if isinstance(exc, DriveImportError):

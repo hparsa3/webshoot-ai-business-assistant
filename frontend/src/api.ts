@@ -25,6 +25,16 @@ export function uploadProjectFile(projectId: string, file: File, progress: (valu
 export class PortalError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
+export function encodeMessageImage(file: File): Promise<string> {
+  if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 5 * 1024 * 1024 || !file.size)
+    return Promise.reject(new Error('Choose a PNG or JPEG image up to 5 MB.'));
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(new Error('Could not read the image.'));
+    reader.readAsDataURL(file);
+  });
+}
 export async function portalRequest<T>(path: string, method = 'GET', data?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {

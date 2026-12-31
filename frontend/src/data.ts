@@ -36,6 +36,7 @@ export interface Message {
   author: 'Webshoot Inc.' | 'You';
   text: string;
   time: string;
+  hasImage?: boolean;
 }
 
 // Illustrative data for the first front-end release. No account data is included.
