@@ -2,6 +2,7 @@ import os
 import logging
 import mimetypes
 import secrets
+import threading
 from contextlib import asynccontextmanager
 from datetime import date, time
 from pathlib import Path
@@ -24,6 +25,7 @@ from .portal_models import ProjectBooking
 from .booking import booking_start, booking_zone_name, lock_booking_schedule
 from .portal_api import router as portal_router, staff as portal_staff
 from .teaser_api import router as teaser_router, staff as teaser_staff
+from .teaser_media import preview_recovery_loop
 from .account_api import router as account_router, staff as account_staff
 
 
@@ -115,7 +117,12 @@ async def lifespan(_: FastAPI):
             if name not in columns:
                 clause = "IF NOT EXISTS " if connection.dialect.name == "postgresql" else ""
                 connection.execute(text(f"ALTER TABLE inquiries ADD COLUMN {clause}{name} {sql_type}"))
-    yield
+    stop_recovery = threading.Event()
+    threading.Thread(target=preview_recovery_loop, args=(stop_recovery,), name="recover-teaser-previews", daemon=True).start()
+    try:
+        yield
+    finally:
+        stop_recovery.set()
 
 app = FastAPI(
     title="Webshoot Inc. AI Business Assistant",

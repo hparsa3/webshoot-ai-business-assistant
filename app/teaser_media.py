@@ -1,20 +1,76 @@
 import logging
+import hashlib
 import subprocess
 import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
-from .database import SessionLocal
+from sqlalchemy import select, text
+
+from .database import SessionLocal, engine
 from .media_chunks import CHUNK_SIZE, add_chunk, clear_chunks, has_chunks, read_chunks
 from .teaser_models import TeaserReview
 
 logger = logging.getLogger(__name__)
 LOGO = Path(__file__).resolve().parent / "static/images/webshoot-inc-logo.png"
+_active = set()
+_active_lock = threading.Lock()
+
+
+@contextmanager
+def preview_lock(review_id: str):
+    with _active_lock:
+        already_active = review_id in _active
+        if not already_active:
+            _active.add(review_id)
+    if already_active:
+        yield False
+        return
+    try:
+        if engine.dialect.name != "postgresql":
+            yield True
+            return
+        lock_id = int.from_bytes(hashlib.blake2b(review_id.encode(), digest_size=8).digest(), "big", signed=True)
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+            acquired = connection.scalar(text("SELECT pg_try_advisory_lock(:id)"), {"id": lock_id})
+            try:
+                yield bool(acquired)
+            finally:
+                if acquired:
+                    connection.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": lock_id})
+    finally:
+        with _active_lock:
+            _active.discard(review_id)
 
 
 def make_preview(review_id: str) -> None:
-    import imageio_ffmpeg
+    with preview_lock(review_id) as acquired:
+        if acquired:
+            _make_preview(review_id)
+
+
+def recover_previews() -> None:
+    try:
+        with SessionLocal() as db:
+            ids = list(db.scalars(select(TeaserReview.id).where(TeaserReview.status == "processing")))
+        for review_id in ids:
+            make_preview(review_id)
+    except Exception:
+        logger.exception("Could not recover pending teaser previews")
+
+
+def preview_recovery_loop(stop: threading.Event) -> None:
+    while not stop.is_set():
+        recover_previews()
+        stop.wait(60)
+
+
+def _make_preview(review_id: str) -> None:
 
     try:
+        import imageio_ffmpeg
+
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source.mp4"
             output = Path(directory) / "preview.mp4"
