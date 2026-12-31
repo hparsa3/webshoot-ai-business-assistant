@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -10,12 +11,22 @@ from urllib.request import Request, urlopen
 logger = logging.getLogger(__name__)
 
 
+def safe_error_detail(value: object) -> str:
+    text = str(value)[:1000]
+    text = re.sub(r"https?://\S+|[^\s<>]+@[^\s<>]+|\bre_[\w-]+|[\w-]{16,}", "[redacted]", text, flags=re.IGNORECASE)
+    return " ".join(text.split())[:200]
+
+
 def resend_error_category(exc: HTTPError) -> str:
     # Never log the raw response, which may contain addresses or other private data.
     try:
         raw = exc.read(4096).decode("utf-8")
         if raw.strip().lower() == "error code: 1010":
             return "edge_client_signature"
+        if "cloudflare" in raw.lower() or "cf-ray" in raw.lower():
+            return "edge_response"
+        if raw.lstrip().startswith("<"):
+            return "html_response"
         data = json.loads(raw)
         if not isinstance(data, dict):
             return "unknown"
@@ -31,6 +42,8 @@ def resend_error_category(exc: HTTPError) -> str:
         return "testing_recipient"
     if "api key" in message or "api_key" in name or "restricted" in name:
         return "api_key_permissions"
+    logger.warning("Resend unclassified error name=%s message=%s",
+                   safe_error_detail(data.get("name", "")), safe_error_detail(data.get("message", "")))
     return "unknown"
 
 

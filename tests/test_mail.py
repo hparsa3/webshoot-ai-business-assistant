@@ -5,10 +5,18 @@ import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
-from app.mail import resend_error_category, send_mail
+from app.mail import resend_error_category, safe_error_detail, send_mail
 
 
 class MailTests(unittest.TestCase):
+    def test_error_details_redact_private_values(self):
+        detail = safe_error_detail("Denied for person@example.com https://example.com/#/activate/secret re_abcdef1234567890")
+        self.assertNotIn("person@example.com", detail)
+        self.assertNotIn("https://", detail)
+        self.assertNotIn("re_abcdef", detail)
+        edge_error = HTTPError("https://api.resend.com/emails", 403, "Forbidden", {}, io.BytesIO(b"<html>Cloudflare</html>"))
+        self.assertEqual(resend_error_category(edge_error), "edge_response")
+
     def test_error_categories_do_not_return_private_response(self):
         edge_error = HTTPError("https://api.resend.com/emails", 403, "Forbidden", {}, io.BytesIO(b"error code: 1010"))
         self.assertEqual(resend_error_category(edge_error), "edge_client_signature")
