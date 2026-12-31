@@ -278,6 +278,10 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
   const [clientSearch, setClientSearch] = useState('');
   const [loginYear, setLoginYear] = useState('');
   const [loginDate, setLoginDate] = useState('');
+  const [projectSearch, setProjectSearch] = useState('');
+  const [projectDate, setProjectDate] = useState('');
+  const [projectYear, setProjectYear] = useState('');
+  const [dateField, setDateField] = useState<'target' | 'created'>('target');
   const [selected, setSelected] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -320,6 +324,21 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
     return (u.name + ' ' + u.email).toLowerCase().includes(clientSearch.trim().toLowerCase())
       && (!loginYear || day.startsWith(loginYear + '-')) && (!loginDate || day === loginDate);
   });
+  const projectDay = (p: TeamWorkspace['projects'][number]) =>
+    dateField === 'target' ? p.target : loginDateKey(p.createdAt ?? null);
+  const projectYears = [...new Set(workspace.projects.map(p => projectDay(p).slice(0, 4)).filter(Boolean))].sort().reverse();
+  const matchingProjects = workspace.projects.filter(p => {
+    const client = workspace.users.find(u => u.id === p.userId);
+    const text = [p.name, client?.name, client?.email].join(' ').toLowerCase();
+    const day = projectDay(p);
+    return text.includes(projectSearch.trim().toLowerCase()) && (!projectDate || day === projectDate)
+      && (!projectYear || day.startsWith(projectYear + '-'));
+  });
+  async function removeProject(id: string, name: string) {
+    if (!window.confirm('Permanently delete "' + name + '"? All project files, teasers, messages and reservations will be removed. Download links will stop working.')) return;
+    const ok = await run(() => teamRequest(keyValue, '/projects/' + encodeURIComponent(id), 'DELETE'), 'Project deleted.');
+    if (ok && selected === id) setSelected('');
+  }
   return <div className="team-shell">
     <header className="team-header"><TeamBrand /><div className="actions"><a href="#/overview" className="button secondary">Client portal</a><button className="button secondary" onClick={() => { setKeyValue(''); setWorkspace(null); setSelected(''); setSection('projects'); setNotice(''); setError(''); }}>Sign out</button></div></header>
     <main className="content">
@@ -353,11 +372,26 @@ export function TeamConsole({ clientId }: { clientId?: string }) {
       {section === 'create' && <CreateProject keyValue={keyValue} workspace={workspace} run={run} />}
       {section === 'projects' && <>
         <section className="panel team-project-list"><h2>Projects</h2>
+          <details className="project-search">
+            <summary>Search &amp; filter projects</summary>
+            <div className="client-filters">
+              <label className="field">Project or client<input type="search" value={projectSearch} onChange={e => setProjectSearch(e.target.value)} placeholder="Project, client name or email" /></label>
+              <label className="field">Date type<select value={dateField} onChange={e => { setDateField(e.target.value as 'target' | 'created'); setProjectDate(''); setProjectYear(''); }}>
+                <option value="target">Target date</option><option value="created">Created date</option>
+              </select></label>
+              <label className="field">Year<select value={projectYear} onChange={e => { setProjectYear(e.target.value); setProjectDate(''); }}>
+                <option value="">All years</option>{projectYears.map(y => <option key={y} value={y}>{y}</option>)}
+              </select></label>
+              <label className="field">Full date<input type="date" value={projectDate} onChange={e => { setProjectDate(e.target.value); setProjectYear(''); }} /></label>
+              <button className="button secondary compact" onClick={() => { setProjectSearch(''); setProjectDate(''); setProjectYear(''); setDateField('target'); }}>Clear filters</button>
+            </div>
+          </details>
           {!workspace.projects.length && <p className="muted">No projects yet. Create a project to begin.</p>}
-          {workspace.projects.map(p => <button key={p.id} className={'team-project-row ' + (selected === p.id ? 'chosen' : '')} aria-expanded={selected === p.id} aria-controls={selected === p.id ? "team-project-details" : undefined}
+          {workspace.projects.length > 0 && !matchingProjects.length && <p className="muted">No matching projects.</p>}
+          {matchingProjects.map(p => <div key={p.id} className="project-list-entry"><button className={'team-project-row ' + (selected === p.id ? 'chosen' : '')} aria-expanded={selected === p.id} aria-controls={selected === p.id ? "team-project-details" : undefined}
             onClick={() => setSelected(current => current === p.id ? "" : p.id)}>
             <span><strong>{p.name}</strong><small>{workspace.users.find(u => u.id === p.userId)?.name} · {p.status}</small></span><span>{formatDate(p.target)} <span aria-hidden="true">{selected === p.id ? "−" : "+"}</span></span>
-          </button>)}
+          </button><button className="button danger compact" disabled={busy} onClick={() => void removeProject(p.id, p.name)}>Delete project</button></div>)}
         </section>
         {project && <div id="team-project-details">
           <div className="project-detail-actions"><button className="button secondary compact" onClick={() => setSelected('')}>Close project details</button></div>

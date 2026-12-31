@@ -364,7 +364,8 @@ def staff_workspace(db: Session = Depends(get_db)):
     messages = db.scalars(select(PortalMessage).order_by(PortalMessage.created_at)).all()
     return {
         "users": [staff_user_data(user) for user in users],
-        "projects": [{**project_data(project, db), "userId": project.user_id} for project in projects],
+        "projects": [{**project_data(project, db), "userId": project.user_id,
+                      "createdAt": utc_timestamp(project.created_at)} for project in projects],
         "messages": [{"id": m.id, "projectId": m.project_id, "author": m.author,
                       "text": m.text, "time": m.created_at.isoformat()} for m in messages],
     }

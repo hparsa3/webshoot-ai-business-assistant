@@ -2,6 +2,7 @@ import hashlib
 import os
 import re
 import secrets
+from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import quote
@@ -16,7 +17,8 @@ from .database import get_db
 from .mail import send_mail
 from .media_chunks import CHUNK_SIZE, add_chunk, has_chunks, read_chunks
 from .portal_api import current_user, mutation_guard, utc_timestamp
-from .portal_models import PortalMessage, PortalProject, PortalUpdate, PortalUser
+from .portal_models import (PortalAttachment, PortalMessage, PortalProject, PortalUpdate, PortalUser, ProjectBooking)
+from .booking import lock_booking_schedule
 from .teaser_media import preview_lock, wake_previews
 from .teaser_models import TeaserChunk, TeaserDriveSource, TeaserReview
 from .drive_source import drive_configured, parse_drive_link
@@ -176,6 +178,30 @@ def delete_teaser(review_id: str, db: Session = Depends(get_db)):
         db.execute(delete(TeaserChunk).where(TeaserChunk.review_id == review_id))
         db.execute(delete(TeaserDriveSource).where(TeaserDriveSource.review_id == review_id))
         db.delete(review)
+        db.commit()
+    return Response(status_code=204)
+
+
+@staff.delete("/projects/{project_id}", status_code=204)
+def delete_project(project_id: str, db: Session = Depends(get_db)):
+    # Serialize with booking changes and preview workers before removing project data.
+    lock_booking_schedule(db)
+    project = db.scalar(select(PortalProject).where(PortalProject.id == project_id).with_for_update())
+    if not project:
+        raise HTTPException(404, "Project not found.")
+    review_ids = db.scalars(select(TeaserReview.id).where(TeaserReview.project_id == project_id)
+                            .order_by(TeaserReview.id).with_for_update()).all()
+    with ExitStack() as locks:
+        for review_id in review_ids:
+            if not locks.enter_context(preview_lock(review_id)):
+                raise HTTPException(409, "A teaser is being processed. Wait for it to finish before deleting the project.")
+        if review_ids:
+            db.execute(delete(TeaserChunk).where(TeaserChunk.review_id.in_(review_ids)))
+            db.execute(delete(TeaserDriveSource).where(TeaserDriveSource.review_id.in_(review_ids)))
+            db.execute(delete(TeaserReview).where(TeaserReview.id.in_(review_ids)))
+        for model in (PortalAttachment, PortalMessage, PortalUpdate, ProjectBooking):
+            db.execute(delete(model).where(model.project_id == project_id))
+        db.delete(project)
         db.commit()
     return Response(status_code=204)
 

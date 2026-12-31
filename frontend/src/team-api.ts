@@ -1,7 +1,7 @@
 import type { Message, PortalFile, Project } from './data';
 import type { PortalUser } from './api';
 
-export interface StaffProject extends Project { userId: string }
+export interface StaffProject extends Project { userId: string; createdAt?: string | null }
 export interface StaffUser extends PortalUser { lastLoginAt: string | null; invitationPending?: boolean }
 export interface TeamWorkspace { users: StaffUser[]; projects: StaffProject[]; messages: Message[] }
 export interface ClientDetail {

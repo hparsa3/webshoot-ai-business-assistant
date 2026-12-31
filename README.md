@@ -167,6 +167,8 @@ After verifying the transfer outside the application, the team selects **Confirm
 
 The team can use **Delete teaser** to permanently remove a teaser, its stored original and preview. A confirmation is required. Existing delivery links stop working. Deleting an imported teaser does not delete the source file from Google Drive. If preview processing is active, wait for it to finish before deleting.
 
+In **Team workspace → Projects**, use **Search & filter projects** to search by project name, client name or email, and filter by target or creation date, year or full date. **Delete project** permanently removes the project and its files, teasers, messages, updates and reservation after confirmation. The client account and original inquiry remain. Existing teaser delivery links stop working.
+
 ### Delivery email configuration
 
 Set the following environment variables in Render to enable automatic delivery email:

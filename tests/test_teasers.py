@@ -15,7 +15,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
-from app.portal_models import PortalProject, PortalUser, PortalMessage
+from app.portal_models import PortalProject, PortalUser, PortalMessage, PortalUpdate, PortalAttachment, ProjectBooking
 from app.portal_security import hash_password
 from app.teaser_models import TeaserChunk, TeaserDriveSource, TeaserReview
 from app.media_chunks import CHUNK_SIZE, add_chunk
@@ -172,6 +172,33 @@ class TeaserTests(unittest.TestCase):
             self.assertEqual(db.query(TeaserChunk).count(), 0)
         self.assertEqual(self.client.post("/portal-api/teaser-delivery", headers=self.guard,
                                           json={"token": "x" * 32}).status_code, 404)
+
+    def test_delete_project_removes_related_data_only(self):
+        self.seed()
+        with self.sessions() as db:
+            db.add_all([
+                TeaserDriveSource(review_id="r", file_id="abcdefghijk123"),
+                PortalMessage(project_id="pa", author="You", text="Hello"),
+                PortalUpdate(project_id="pa", title="Update", detail="Details"),
+                PortalAttachment(project_id="pa", name="file.pdf", media_type="application/pdf",
+                                 size_bytes=5, source="staff", content=b"%PDF-"),
+                ProjectBooking(project_id="pa", starts_at=datetime.now(timezone.utc), timezone_name="UTC"),
+            ])
+            add_chunk(db, "r", "original", 0, b"original")
+            db.commit()
+        path = "/portal-admin/projects/pa"
+        self.assertEqual(self.client.delete(path).status_code, 401)
+        with patch("app.teaser_api.preview_lock", return_value=nullcontext(False)):
+            self.assertEqual(self.client.delete(path, headers=self.admin).status_code, 409)
+        with patch("app.teaser_api.preview_lock", return_value=nullcontext(True)):
+            self.assertEqual(self.client.delete(path, headers=self.admin).status_code, 204)
+        with self.sessions() as db:
+            self.assertIsNone(db.get(PortalProject, "pa"))
+            self.assertIsNotNone(db.get(PortalProject, "pb"))
+            self.assertIsNotNone(db.get(PortalUser, "a"))
+            for model in (TeaserReview, TeaserChunk, TeaserDriveSource, PortalMessage, PortalUpdate,
+                          PortalAttachment, ProjectBooking):
+                self.assertEqual(db.query(model).count(), 0)
 
 
 if __name__ == "__main__":

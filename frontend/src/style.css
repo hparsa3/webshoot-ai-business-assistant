@@ -189,6 +189,16 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .team-project-row strong, .team-project-row small { display: block; }
 .team-project-row > span:last-child { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .team-project-row.chosen { background: #f5eddb; }
+.project-list-entry { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); }
+.project-list-entry .team-project-row { flex: 1; min-width: 0; border-top: 0; }
+.project-list-entry .team-project-row > span:first-child { overflow-wrap: anywhere; }
+.project-search { margin: 12px 0; }
+.project-search summary { cursor: pointer; color: var(--ink); font-weight: 600; padding: 10px 0; }
+.project-search .client-filters { margin-top: 8px; }
+@media (max-width: 600px) {
+  .project-list-entry { flex-wrap: wrap; gap: 0 8px; padding-bottom: 8px; }
+  .project-list-entry .team-project-row { flex-basis: 100%; }
+}
 .team-client-row { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .team-client-row strong, .team-client-row small { display: block; }
 .team-client-row small { color: var(--muted); }
