@@ -8,6 +8,8 @@ import type { ClientDetail, StaffProject, TeamWorkspace } from './team-api';
 import { useBookingZone } from './booking';
 import { TeamTeasers } from './TeamTeasers';
 import { ProjectAssistant } from './ProjectAssistant';
+import { encodeMessageImage } from './api';
+import { ImageAttachment } from './ImageAttachment';
 
 type Action = (operation: () => Promise<unknown>, message: string) => Promise<boolean>;
 const value = (data: FormData, key: string) => String(data.get(key) ?? '').trim();
@@ -34,7 +36,39 @@ function activityDate(timestamp: string | null) {
 function TeamStatus({ status }: { status: StaffProject['status'] }) {
   const tone = status === 'In progress' || status === 'Completed' ? 'green'
     : status === 'Awaiting feedback' ? 'amber' : 'blue';
-  return <span className={'badge ' + tone}><span className="dot" />{status}</span>;
+  return <span className={'badge team-status-badge ' + tone}><span className="dot" />{status}</span>;
+}
+
+function TeamConversation({ messages, keyValue }: { messages: Message[]; keyValue: string }) {
+  return <div className="team-conversation">{messages.map(m => <div className="activity" key={m.id}>
+    <span><strong>{m.author}</strong><small>{m.text}</small>
+      {m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}<time>{m.time}</time></span>
+  </div>)}</div>;
+}
+
+function TeamMessageComposer({ onSend }: { onSend: (text: string, image?: string) => Promise<boolean> }) {
+  const [text, setText] = useState('');
+  const [image, setImage] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || (!text.trim() && !image)) return;
+    setBusy(true); setError('');
+    try {
+      const encoded = image ? await encodeMessageImage(image) : undefined;
+      if (await onSend(text.trim(), encoded)) {
+        setText(''); setImage(null);
+      }
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not send message.'); }
+    finally { setBusy(false); }
+  }
+  return <form onSubmit={submit}>
+    <label className="field">Message<textarea value={text} onChange={e => setText(e.target.value)} maxLength={2000} placeholder="Write a message…" /></label>
+    <ImageAttachment image={image} onChange={setImage} />
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="actions"><button className="button primary" disabled={busy || (!text.trim() && !image)}>{busy ? 'Sending…' : 'Send message'}</button></div>
+  </form>;
 }
 
 function TeamMessageImage({ id, keyValue }: { id: string; keyValue: string }) {
@@ -217,6 +251,8 @@ function ClientProfile({ clientId, keyValue, onBack, onProject, onChanged }: {
   const [converting, setConverting] = useState('');
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState(false);
+  const [messageProject, setMessageProject] = useState('');
+  const activeProjectId = detail?.projects.find(p => p.id === messageProject)?.id ?? detail?.projects[0]?.id ?? '';
   useEffect(() => {
     let active = true;
     setDetail(null); setError('');
@@ -255,6 +291,17 @@ function ClientProfile({ clientId, keyValue, onBack, onProject, onChanged }: {
           <h3>{p.name}</h3><p className="muted">{p.status} · Target {formatDate(p.target)}</p>
           <time>Created · {activityDate(p.createdAt)}</time></div><button className="button secondary compact" onClick={() => onProject(p.id)}>Open project <Icon name="arrow" size={16} /></button></div>)}
       </section>
+      {activeProjectId && <section className="panel profile-section">
+        <h2>Message client</h2>
+        <label className="field">Project<select value={activeProjectId} onChange={e => setMessageProject(e.target.value)}>
+          {detail.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select></label>
+        <TeamConversation messages={detail.messages.filter(m => m.projectId === activeProjectId)} keyValue={keyValue} />
+        <TeamMessageComposer key={activeProjectId} onSend={async (text, image) => {
+          await teamRequest(keyValue, '/projects/' + encodeURIComponent(activeProjectId) + '/messages', 'POST', { text, image });
+          setNotice('Message sent.'); setRefresh(n => n + 1); onChanged(); return true;
+        }} />
+      </section>}
       <section className="panel profile-section"><h2>Inquiry history</h2><p className="muted">Requests matched by email address. Email ownership is not verified for public inquiries.</p>
         {!detail.inquiries.length && <p className="muted">No matching inquiries.</p>}
         {detail.inquiries.map(i => <div className="profile-entry" key={i.id}><div><p className="eyebrow">{serviceLabel(i.service as Service)}</p>
@@ -374,10 +421,8 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
     }), 'Client update published.');
     if (ok) form.reset();
   }
-  async function message(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const form = e.currentTarget; const data = new FormData(form);
-    const ok = await run(() => teamRequest(keyValue, '/projects/' + project.id + '/messages', 'POST', { text: value(data, 'text') }), 'Message saved.');
-    if (ok) form.reset();
+  async function message(text: string, image?: string) {
+    return run(() => teamRequest(keyValue, '/projects/' + project.id + '/messages', 'POST', { text, image }), 'Message sent.');
   }
   async function upload(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const form = e.currentTarget; const file = new FormData(form).get('file');
@@ -414,12 +459,10 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
       <label className="field">Client-facing details<textarea name="detail" maxLength={4000} required /></label>
       <button className="button primary">Publish update</button>
     </form>
-    <form className="panel team-form" onSubmit={message}><h2>Message client</h2>
-      <div className="team-conversation">{messages.filter(m => m.projectId === project.id).map(m => <div className="activity" key={m.id}><span><strong>{m.author}</strong><small>{m.text}</small>
-        {m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}<time>{m.time}</time></span></div>)}</div>
-      <label className="field">Message<textarea name="text" maxLength={2000} required /></label>
-      <button className="button primary">Save message</button>
-    </form>
+    <section className="panel team-form"><h2>Message client</h2>
+      <TeamConversation messages={messages.filter(m => m.projectId === project.id)} keyValue={keyValue} />
+      <TeamMessageComposer onSend={message} />
+    </section>
     <section className="panel team-form"><h2>Project files</h2>
       <form onSubmit={upload}><label className="field">PDF, PNG, JPEG or ZIP up to 10 MB<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.zip" required /></label><button className="button primary">Share file</button></form>
       {fileError && <p className="error" role="alert">{fileError}</p>}

@@ -178,6 +178,28 @@ class PortalTests(unittest.TestCase):
         with self.sessions() as db:
             self.assertIsNone(db.get(MessageImage, message["id"]))
 
+    def test_staff_can_send_private_image_with_text(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"test image"
+        payload = {"text": "Team reference", "image": base64.b64encode(png).decode()}
+        admin = {"X-Admin-Key": "test-admin-key-for-tests"}
+        with patch.dict("os.environ", {"ADMIN_API_KEY": admin["X-Admin-Key"]}):
+            self.assertEqual(self.client.post("/portal-admin/projects/pa/messages", json=payload).status_code, 401)
+            self.assertEqual(self.client.post("/portal-admin/projects/pa/messages", headers=admin, json=payload).status_code, 201)
+            detail = self.client.get("/portal-admin/clients/a", headers=admin).json()
+            message = detail["messages"][-1]
+            self.assertEqual(message["text"], "Team reference")
+            self.assertTrue(message["hasImage"])
+        self.client.post("/portal-api/login", headers=self.headers, json={
+            "email": "a@example.com", "password": "test-password-123",
+        })
+        image_path = "/portal-api/messages/" + message["id"] + "/image"
+        self.assertEqual(self.client.get(image_path).content, png)
+        self.client.post("/portal-api/logout", headers=self.headers)
+        self.client.post("/portal-api/login", headers=self.headers, json={
+            "email": "b@example.com", "password": "test-password-456",
+        })
+        self.assertEqual(self.client.get(image_path).status_code, 404)
+
     def test_logout_revokes_session_and_clears_cookie(self):
         login = self.client.post("/portal-api/login", headers=self.headers, json={
             "email": "a@example.com", "password": "test-password-123"

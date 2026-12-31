@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Icon } from './icons';
+import { ImageAttachment } from './ImageAttachment';
 import { formatDate, serviceLabel, services, statuses } from './data';
 import type { FileStatus, Message, PortalFile, Project, Service, Status } from './data';
 import { submitInquiry, portalRequest, PortalError, uploadProjectFile, encodeMessageImage } from './api';
@@ -200,11 +201,10 @@ function Messages({ projects, messages, id, send }: { projects: Project[]; messa
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
   const project = projects.find(p => p.id === id);
   useEffect(() => { setDraft(''); setImage(null); setSearch(''); setError(''); }, [id]);
   const query = search.trim().toLowerCase();
-  const searchField = <label className="field">Search messages<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Project name or message text" /></label>;
+  const searchField = <label className={'field' + (project ? ' conversation-search' : '')}>Search messages<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Project name or message text" /></label>;
   if (!project) return <><Heading eyebrow="Workspace" title="Messages" subtitle="Conversations with your project team." />{searchField}<div className="file-list">{projects.filter(p =>
     p.name.toLowerCase().includes(query) || messages.some(m => m.projectId === p.id && m.text.toLowerCase().includes(query))
   ).map(p => {
@@ -220,13 +220,12 @@ function Messages({ projects, messages, id, send }: { projects: Project[]; messa
         try {
           const encoded = image ? await encodeMessageImage(image) : undefined;
           if (await send(project.id, draft.trim(), encoded)) {
-            setDraft(''); setImage(null); if (fileInput.current) fileInput.current.value = '';
+            setDraft(''); setImage(null);
           }
         } catch (err) { setError(err instanceof Error ? err.message : 'Could not attach image.'); }
         finally { setSending(false); }
       }}><label className="field">Your message<textarea value={draft} maxLength={2000} onChange={e => setDraft(e.target.value)} placeholder="Write a message…" /></label>
-        <label className="field">Attach an image (PNG or JPEG, up to 5 MB)<input ref={fileInput} type="file" accept="image/png,image/jpeg" onChange={e => { setImage(e.target.files?.[0] ?? null); setError(''); }} /></label>
-        {image && <button className="button secondary compact" type="button" onClick={() => { setImage(null); if (fileInput.current) fileInput.current.value = ''; }}>Remove image</button>}
+        <ImageAttachment image={image} onChange={file => { setImage(file); setError(''); }} />
         {error && <p className="error" role="alert">{error}</p>}
         <button className="button primary" disabled={sending || (!draft.trim() && !image)}>{sending ? 'Sending…' : 'Send message'} <Icon name="arrow" size={16} /></button></form>
     </section></>;

@@ -7,6 +7,7 @@ export interface TeamWorkspace { users: StaffUser[]; projects: StaffProject[]; m
 export interface ClientDetail {
   client: StaffUser;
   projects: (StaffProject & { createdAt: string | null })[];
+  messages: Message[];
   inquiries: { id: string; service: string; message: string; eventDate: string | null; bookingDate: string | null; bookingTime: string | null; createdAt: string | null; projectId: string | null }[];
 }
 

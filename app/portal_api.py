@@ -510,9 +510,15 @@ def staff_client_detail(client_id: str, db: Session = Depends(get_db)):
     inquiries = db.scalars(select(InquiryRecord).where(func.lower(func.trim(InquiryRecord.email)) == user.email.lower())
                          .order_by(InquiryRecord.created_at.desc())).all()
     linked = {p.inquiry_id: p.id for p in projects if p.inquiry_id}
+    project_ids = [p.id for p in projects]
+    messages = db.scalars(select(PortalMessage).where(PortalMessage.project_id.in_(project_ids))
+                          .order_by(PortalMessage.created_at)).all() if project_ids else []
+    image_ids = set(db.scalars(select(MessageImage.message_id).where(
+        MessageImage.message_id.in_([m.id for m in messages]))).all()) if messages else set()
     return {
         "client": staff_user_data(user),
         "projects": [{**project_data(p, db), "userId": user.id, "createdAt": utc_timestamp(p.created_at)} for p in projects],
+        "messages": [message_data(m, image_ids) for m in messages],
         "inquiries": [{"id": i.id, "service": i.service_type, "message": i.message,
                        "eventDate": i.event_date.isoformat() if i.event_date else None,
                        "bookingDate": i.booking_date.isoformat() if i.booking_date else None,
@@ -631,9 +637,16 @@ def add_update(project_id: str, data: UpdateCreate, db: Session = Depends(get_db
 
 
 @staff.post("/projects/{project_id}/messages", status_code=201)
-def staff_message(project_id: str, data: MessageCreate, db: Session = Depends(get_db)):
+def staff_message(project_id: str, data: ClientMessageCreate, db: Session = Depends(get_db)):
     if not db.get(PortalProject, project_id):
         raise HTTPException(404, "Project not found")
-    db.add(PortalMessage(project_id=project_id, author="Webshoot Inc.", text=data.text))
+    if not data.text.strip() and not data.image:
+        raise HTTPException(422, "Enter a message or attach an image.")
+    image = decode_message_image(data.image) if data.image else None
+    message = PortalMessage(project_id=project_id, author="Webshoot Inc.", text=data.text.strip())
+    db.add(message)
+    db.flush()
+    if image:
+        db.add(MessageImage(message_id=message.id, media_type=image[0], content=image[1]))
     db.commit()
     return {"status": "saved"}
