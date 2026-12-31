@@ -1,13 +1,23 @@
 import json
+import io
 import os
 import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
-from app.mail import send_mail
+from app.mail import resend_error_category, send_mail
 
 
 class MailTests(unittest.TestCase):
+    def test_error_categories_do_not_return_private_response(self):
+        for message, expected in [("Domain example.com is not verified", "sender_domain"),
+                                  ("API key is restricted to a domain", "domain_restriction"),
+                                  ("You can only send testing emails", "testing_recipient"),
+                                  ("secret-token", "unknown")]:
+            response = io.BytesIO(json.dumps({"message": message}).encode())
+            error = HTTPError("https://api.resend.com/emails", 403, "Forbidden", {}, response)
+            self.assertEqual(resend_error_category(error), expected)
+
     def test_resend_https_payload(self):
         env = {"RESEND_API_KEY": "re_test", "RESEND_FROM": "Webshoot Inc. <portal@mail.webshootco.com>",
                "RESEND_REPLY_TO": "webshootco@gmail.com"}

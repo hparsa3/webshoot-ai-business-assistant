@@ -10,6 +10,27 @@ from urllib.request import Request, urlopen
 logger = logging.getLogger(__name__)
 
 
+def resend_error_category(exc: HTTPError) -> str:
+    # Never log the raw response, which may contain addresses or other private data.
+    try:
+        data = json.loads(exc.read(4096).decode("utf-8"))
+        if not isinstance(data, dict):
+            return "unknown"
+        message = str(data.get("message", "")).lower()
+        name = str(data.get("name", "")).lower()
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return "unknown"
+    if "domain" in message and ("verif" in message or "not found" in message):
+        return "sender_domain"
+    if "domain" in message and ("restrict" in message or "permission" in message):
+        return "domain_restriction"
+    if "testing" in message or "only send" in message or "only send" in name:
+        return "testing_recipient"
+    if "api key" in message or "api_key" in name or "restricted" in name:
+        return "api_key_permissions"
+    return "unknown"
+
+
 def send_resend(to: str, subject: str, body: str, key: str, sender: str) -> bool:
     payload = {"from": sender, "to": [to], "subject": subject, "text": body}
     reply_to = os.getenv("RESEND_REPLY_TO", "").strip()
@@ -21,7 +42,8 @@ def send_resend(to: str, subject: str, body: str, key: str, sender: str) -> bool
         with urlopen(request, timeout=15) as response:
             return 200 <= response.status < 300
     except HTTPError as exc:
-        logger.warning("Resend email request failed with HTTP status %s", exc.code)
+        logger.warning("Resend email request failed with HTTP status %s (category=%s)",
+                       exc.code, resend_error_category(exc))
     except (URLError, OSError, ValueError):
         logger.warning("Resend email connection failed")
     return False
