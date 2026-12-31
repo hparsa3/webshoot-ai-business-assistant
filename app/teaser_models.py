@@ -35,3 +35,11 @@ class TeaserChunk(Base):
     kind: Mapped[str] = mapped_column(String(8), primary_key=True)
     position: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+
+class TeaserDriveSource(Base):
+    __tablename__ = "teaser_drive_sources"
+    review_id: Mapped[str] = mapped_column(ForeignKey("teaser_reviews.id", ondelete="CASCADE"), primary_key=True)
+    file_id: Mapped[str] = mapped_column(String(200))
+    resource_key: Mapped[str | None] = mapped_column(String(200))
+    error: Mapped[str | None] = mapped_column(Text)

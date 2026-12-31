@@ -9,15 +9,16 @@ function normalizeAmount(value: string) {
 }
 
 export function TeamTeasers({ projectId, keyValue }: { projectId: string; keyValue: string }) {
-  const [items, setItems] = useState<Teaser[]>([]);
+  const [items, setItems] = useState<(Teaser & { sourceType?: string; processingError?: string | null })[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
   const [amount, setAmount] = useState('');
+  const [source, setSource] = useState<'upload' | 'drive'>('upload');
   const path = '/projects/' + encodeURIComponent(projectId) + '/teasers';
   async function load() {
-    try { setItems(await teamRequest<Teaser[]>(keyValue, path)); }
+    try { setItems(await teamRequest<(Teaser & { sourceType?: string; processingError?: string | null })[]>(keyValue, path)); }
     catch (err) { setError(err instanceof Error ? err.message : 'Unable to load teasers.'); }
   }
   useEffect(() => {
@@ -28,7 +29,7 @@ export function TeamTeasers({ projectId, keyValue }: { projectId: string; keyVal
   async function upload(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget, data = new FormData(form), file = data.get('video');
-    if (!(file instanceof File) || !/\.mp4$/i.test(file.name) || !file.size) {
+    if (source === 'upload' && (!(file instanceof File) || !/\.mp4$/i.test(file.name) || !file.size)) {
       setError('Choose a non-empty MP4 video.'); return;
     }
     const normalizedAmount = normalizeAmount(amount);
@@ -39,8 +40,16 @@ export function TeamTeasers({ projectId, keyValue }: { projectId: string; keyVal
       amount: normalizedAmount, currency: String(data.get('currency')).trim().toUpperCase() });
     setBusy(true); setError(''); setNotice(''); setLink('');
     try {
-      await teamRequest(keyValue, path + '?' + query, 'POST', file);
-      form.reset(); setAmount(''); setNotice('Video uploaded. The watermarked preview is being prepared.'); await load();
+      if (source === 'drive') {
+        await teamRequest(keyValue, path + '/drive', 'POST', {
+          title: query.get('title'), amount: normalizedAmount, currency: query.get('currency'), url: String(data.get('driveUrl')).trim(),
+        });
+      } else {
+        await teamRequest(keyValue, path + '?' + query, 'POST', file);
+      }
+      form.reset(); setAmount('');
+      setNotice(source === 'drive' ? 'Drive import queued. The watermarked preview is being prepared.' : 'Video uploaded. The watermarked preview is being prepared.');
+      await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'Upload failed.'); }
     finally { setBusy(false); }
   }
@@ -58,20 +67,27 @@ export function TeamTeasers({ projectId, keyValue }: { projectId: string; keyVal
     finally { setBusy(false); }
   }
   return <section className="panel team-form teaser-panel"><h2>Teaser review &amp; delivery</h2>
-    <p className="muted">Upload an original MP4. A watermarked preview is generated for the client. After requested changes, upload the revised video as a new teaser.</p>
+    <p className="muted">Upload an MP4 or import a Google Drive file. A watermarked preview is generated for the client. Submit revised videos as a new teaser.</p>
     <form onSubmit={upload}>
       <label className="field">Teaser title<input name="title" maxLength={150} required /></label>
       <label className="field">Amount<input name="amount" type="text" inputMode="decimal" value={amount}
         onChange={e => setAmount(e.target.value)} placeholder="e.g. 1250.50" maxLength={14} required /></label>
       <label className="field">Currency code<input name="currency" placeholder="e.g. USD or CAD" pattern="[A-Za-z]{3}" maxLength={3} required /></label>
-      <label className="field">Original MP4 video<input name="video" type="file" accept=".mp4,video/mp4" required /></label>
-      <button className="button primary" disabled={busy}>Upload teaser</button>
+      <label className="field">Video source<select value={source} onChange={e => setSource(e.target.value as 'upload' | 'drive')}>
+        <option value="upload">Upload MP4</option><option value="drive">Google Drive link</option>
+      </select></label>
+      {source === 'upload' ? <label className="field">Original MP4 video<input name="video" type="file" accept=".mp4,video/mp4" required /></label>
+        : <><label className="field">Google Drive file link<input name="driveUrl" type="url" placeholder="https://drive.google.com/file/d/…/view" required /></label>
+          <p className="muted">Use a file shared with anyone with the link. The portal imports the video and shows only its watermarked preview.</p></>}
+      <button className="button primary" disabled={busy}>{source === 'drive' ? 'Import teaser' : 'Upload teaser'}</button>
     </form>
     {error && <p className="error" role="alert">{error}</p>}
     {notice && <p className="success-text" role="status">{notice}</p>}
     {link && <label className="field">Private download link · expires in 7 days<input readOnly value={link} onFocus={e => e.currentTarget.select()} /></label>}
     {items.map(t => <div className="profile-entry" key={t.id}><div><h3>{t.title}</h3>
       <p className="muted">{teaserStatus[t.status]} {money(t) && '· ' + money(t)}</p>
+      {t.sourceType === 'drive' && <p className="muted">Google Drive</p>}
+      {t.processingError && <p className="error">{t.processingError}</p>}
       {t.feedback && <p>Client feedback · {t.feedback}</p>}</div>
       {t.status === 'processing' && <button className="button secondary" disabled={busy} onClick={() => { if (window.confirm('Retry only if preview processing was interrupted. Continue?')) void action(t.id, 'retry'); }}>Retry interrupted preview</button>}
       {t.status === 'failed' && <button className="button secondary" disabled={busy} onClick={() => void action(t.id, 'retry')}>Retry preview</button>}

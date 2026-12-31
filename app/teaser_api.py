@@ -18,7 +18,8 @@ from .media_chunks import CHUNK_SIZE, add_chunk, has_chunks, read_chunks
 from .portal_api import current_user, mutation_guard, utc_timestamp
 from .portal_models import PortalMessage, PortalProject, PortalUpdate, PortalUser
 from .teaser_media import wake_previews
-from .teaser_models import TeaserReview
+from .teaser_models import TeaserDriveSource, TeaserReview
+from .drive_source import drive_configured, parse_drive_link
 
 router = APIRouter(prefix="/portal-api", tags=["teaser review"])
 staff = APIRouter(prefix="/portal-admin", tags=["team teasers"])
@@ -64,13 +65,48 @@ class Delivery(BaseModel):
     token: str = Field(min_length=32, max_length=128)
 
 
+class DriveTeaser(BaseModel):
+    title: str = Field(min_length=1, max_length=150)
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    currency: str = Field(min_length=3, max_length=3)
+    url: str = Field(min_length=1, max_length=2048)
+
+
 @staff.get("/projects/{project_id}/teasers")
 def list_staff(project_id: str, db: Session = Depends(get_db)):
     if not db.get(PortalProject, project_id):
         raise HTTPException(404, "Project not found.")
     rows = db.scalars(select(TeaserReview).where(TeaserReview.project_id == project_id)
                       .order_by(TeaserReview.created_at.desc())).all()
-    return [review_data(r, db) for r in rows]
+    result = []
+    for r in rows:
+        source = db.get(TeaserDriveSource, r.id)
+        result.append({**review_data(r, db), "sourceType": "drive" if source else "upload",
+                       "processingError": source.error if source else None})
+    return result
+
+
+@staff.post("/projects/{project_id}/teasers/drive")
+def import_drive(project_id: str, body: DriveTeaser, db: Session = Depends(get_db)):
+    if not db.get(PortalProject, project_id):
+        raise HTTPException(404, "Project not found.")
+    if not body.title.strip() or not re.fullmatch(r"[A-Z]{3}", body.currency):
+        raise HTTPException(400, "Enter a title and a three-letter uppercase currency code.")
+    try:
+        file_id, resource_key = parse_drive_link(body.url)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    if not drive_configured():
+        raise HTTPException(503, "Google Drive import is not configured. Set GOOGLE_DRIVE_API_KEY on the server.")
+    r = TeaserReview(project_id=project_id, title=body.title.strip(), filename="teaser.mp4",
+                     amount=body.amount, currency=body.currency, original=b"", original_size=0)
+    db.add(r)
+    db.flush()
+    db.add(TeaserDriveSource(review_id=r.id, file_id=file_id, resource_key=resource_key))
+    db.commit()
+    db.refresh(r)
+    wake_previews(r.id)
+    return review_data(r, db)
 
 
 @staff.post("/projects/{project_id}/teasers")
@@ -123,6 +159,9 @@ def retry(review_id: str, db: Session = Depends(get_db)):
     if r.status not in ("failed", "processing"):
         raise HTTPException(409, "Only failed or interrupted previews can be retried.")
     r.status = "processing"
+    source = db.get(TeaserDriveSource, r.id)
+    if source:
+        source.error = None
     db.commit()
     wake_previews(r.id)
     return review_data(r, db)

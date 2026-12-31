@@ -153,6 +153,14 @@ Clients can provide a preferred booking date and time together. In the team work
 
 In the team workspace, open a project and use **Teaser review & delivery** to upload an MP4, enter the amount and select a three-letter currency code such as USD or CAD. New uploads are stored in 1 MiB database chunks and streamed for playback and download. There is no application-defined file-size limit. Available database and temporary disk space, hosting request limits and connection duration still apply. The server creates a watermarked preview using FFmpeg. The original remains private in the database.
 
+### Import a teaser from Google Drive
+
+In **Teaser review & delivery**, choose **Google Drive link** as the video source, paste a link to an MP4 file, and select **Import teaser**. The server copies the file into the same private storage and generates the same watermarked preview as a direct upload. The client receives no Drive link from the portal. Subsequent changes in Drive do not update the imported copy. Approval, manual payment and delivery work as for uploads.
+
+To enable this option, create a Google Cloud project, enable the **Google Drive API**, and create an API key restricted to that API. Set `GOOGLE_DRIVE_API_KEY` in the server environment (Render → Environment) and redeploy. Use a server-compatible key restriction; browser referrer restrictions will not work for server requests. Never commit the key.
+
+The file must be shared as **Anyone with the link → Viewer**, with downloading permitted. Anyone who obtains that Drive link can access the original outside the portal. For confidential originals, keep Drive sharing restricted and use direct upload instead. Private Drive access via OAuth is not configured. Check the team preview status for import errors. Large files still require sufficient temporary disk and database space.
+
 The client opens **Teaser reviews**, watches the preview, and can request changes or approve it. Feedback is saved in the project conversation and shown to the team. Upload a revised video as a new teaser after changes. Approval opens a payment details page showing the amount, currency, reference and transfer address. The default address is `webshootco@gmail.com`.
 
 After verifying the transfer outside the application, the team selects **Confirm payment**. This releases the original and creates a private download link valid for seven days. The team can issue a replacement link, which invalidates the previous link. No payment provider is connected and payment confirmation is manual.

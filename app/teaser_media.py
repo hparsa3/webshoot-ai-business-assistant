@@ -11,7 +11,8 @@ from sqlalchemy import text
 
 from .database import SessionLocal, engine
 from .media_chunks import CHUNK_SIZE, add_chunk, clear_chunks, has_chunks, read_chunks
-from .teaser_models import TeaserReview
+from .teaser_models import TeaserDriveSource, TeaserReview
+from .drive_source import DriveImportError, import_drive_original
 
 logger = logging.getLogger(__name__)
 LOGO = Path(__file__).resolve().parent / "static/images/webshoot-inc-logo.png"
@@ -78,6 +79,7 @@ def _make_preview(review_id: str) -> None:
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source.mp4"
             output = Path(directory) / "preview.mp4"
+            import_drive_original(SessionLocal, review_id, source)
             with SessionLocal() as db:
                 review = db.get(TeaserReview, review_id)
                 if not review or review.status != "processing":
@@ -108,10 +110,16 @@ def _make_preview(review_id: str) -> None:
                             position += 1
                     review.preview, review.preview_size, review.status = b"", output.stat().st_size, "review"
                     db.commit()
-    except Exception:
-        logger.exception("Teaser preview processing failed for %s", review_id)
+    except Exception as exc:
+        if isinstance(exc, DriveImportError):
+            logger.warning("Drive import failed for %s: %s", review_id, exc)
+        else:
+            logger.exception("Teaser preview processing failed for %s", review_id)
         with SessionLocal() as db:
             review = db.get(TeaserReview, review_id)
             if review and review.status == "processing":
                 review.status = "failed"
+                drive = db.get(TeaserDriveSource, review_id)
+                if drive:
+                    drive.error = str(exc) if isinstance(exc, DriveImportError) else "Preview processing failed. Retry or check server logs."
                 db.commit()
