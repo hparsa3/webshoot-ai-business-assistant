@@ -8,15 +8,18 @@ interface FeedbackSummary {
   draft_reply: string;
 }
 
-export function ProjectAssistant({ projectId, keyValue }: { projectId: string; keyValue: string }) {
+export function ProjectAssistant({ projectId, keyValue, onUseDraft }: {
+  projectId: string; keyValue: string; onUseDraft: (draft: string) => boolean;
+}) {
   const [result, setResult] = useState<FeedbackSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   async function generate() {
     if (!window.confirm('Send recent project messages and teaser feedback to OpenAI to prepare a summary?')) return;
-    setBusy(true); setError(''); setCopied(false); setResult(null);
+    setBusy(true); setError(''); setCopied(false); setLoaded(false); setResult(null);
     try {
       const data = await teamRequest<FeedbackSummary>(keyValue,
         '/projects/' + encodeURIComponent(projectId) + '/assistant/feedback-summary', 'POST');
@@ -46,9 +49,14 @@ export function ProjectAssistant({ projectId, keyValue }: { projectId: string; k
       <h3>Open questions</h3>
       {result.questions.length ? <ul>{result.questions.map((item, i) => <li key={i}>{item}</li>)}</ul> : <p className="muted">No open questions identified.</p>}
       <label className="field">Draft reply · review before sending<textarea value={result.draft_reply}
-        onChange={e => { setResult({ ...result, draft_reply: e.target.value }); setCopied(false); }} /></label>
-      <button className="button secondary" onClick={() => void copyReply()}>{copied ? 'Copied' : 'Copy draft'}</button>
-      <p className="muted" role="status">This draft is for your review. No message has been sent.</p>
+        onChange={e => { setResult({ ...result, draft_reply: e.target.value }); setCopied(false); setLoaded(false); }} /></label>
+      {result.draft_reply.length > 2000 && <p className="error">Shorten the draft to 2,000 characters to use it in a message.</p>}
+      <div className="actions">
+        <button className="button primary" disabled={!result.draft_reply.trim() || result.draft_reply.length > 2000}
+          onClick={() => { if (onUseDraft(result.draft_reply.trim())) setLoaded(true); }}>Use in message</button>
+        <button className="button secondary" onClick={() => void copyReply()}>{copied ? 'Copied' : 'Copy draft'}</button>
+      </div>
+      <p className="muted" role="status">{loaded ? 'Draft loaded into Message client. Review and send when ready.' : 'This draft is for your review. No message has been sent.'}</p>
     </div>}
   </section>;
 }

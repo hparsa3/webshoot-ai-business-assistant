@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { services, statuses, formatDate, serviceLabel } from './data';
 import type { Service } from './data';
@@ -49,8 +49,12 @@ function TeamConversation({ messages, keyValue, mutate }: { messages: Message[];
   </div>)}</div>;
 }
 
-function TeamMessageComposer({ onSend }: { onSend: (text: string, image?: string) => Promise<boolean> }) {
-  const [text, setText] = useState('');
+function TeamMessageComposer({ onSend, draft, onDraftChange }: {
+  onSend: (text: string, image?: string) => Promise<boolean>; draft?: string; onDraftChange?: (text: string) => void;
+}) {
+  const [localText, setLocalText] = useState('');
+  const text = draft ?? localText;
+  const setText = onDraftChange ?? setLocalText;
   const [image, setImage] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -474,6 +478,15 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
   const bookingZone = useBookingZone();
   const [files, setFiles] = useState<PortalFile[]>([]);
   const [fileError, setFileError] = useState('');
+  const [messageDraft, setMessageDraft] = useState('');
+  const messagePanel = useRef<HTMLElement>(null);
+  function useAssistantDraft(draft: string) {
+    if (messageDraft.trim() && messageDraft.trim() !== draft && !window.confirm('Replace the current message draft with the AI draft?')) return false;
+    setMessageDraft(draft);
+    messagePanel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    messagePanel.current?.querySelector('textarea')?.focus({ preventScroll: true });
+    return true;
+  }
   async function loadFiles() {
     try { setFiles(await teamRequest<PortalFile[]>(keyValue, '/projects/' + project.id + '/files')); setFileError(''); }
     catch (err) { setFileError(err instanceof Error ? err.message : 'Unable to load files.'); }
@@ -515,7 +528,7 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
   }
   return <div className="team-manager">
     <TeamTeasers key={project.id} projectId={project.id} keyValue={keyValue} />
-    <ProjectAssistant key={'assistant-' + project.id} projectId={project.id} keyValue={keyValue} />
+    <ProjectAssistant key={'assistant-' + project.id} projectId={project.id} keyValue={keyValue} onUseDraft={useAssistantDraft} />
     <section className="panel team-form"><h2>Booking approval</h2>
       {project.booking ? <><p className="muted">Reserved · {project.booking.date} at {project.booking.time} · {project.booking.timeZone}</p>
         <button className="button secondary" onClick={() => {
@@ -541,7 +554,7 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
       <label className="field">Client-facing details<textarea name="detail" maxLength={4000} required /></label>
       <button className="button primary">Publish update</button>
     </form>
-    <section className="panel team-form"><h2>Message client</h2>
+    <section className="panel team-form" ref={messagePanel}><h2>Message client</h2>
       {(() => {
         const mutate: MessageMutation = async (path, method, data) => {
           if (!await run(() => teamRequest(keyValue, path, method, data), 'Conversation updated.')) throw new Error('Could not update conversation.');
@@ -549,7 +562,7 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
         return <><ClearConversation projectId={project.id} mutate={mutate} />
           <TeamConversation messages={messages.filter(m => m.projectId === project.id)} keyValue={keyValue} mutate={mutate} /></>;
       })()}
-      <TeamMessageComposer onSend={message} />
+      <TeamMessageComposer onSend={message} draft={messageDraft} onDraftChange={setMessageDraft} />
     </section>
     <section className="panel team-form"><h2>Project files</h2>
       <form onSubmit={upload}><label className="field">PDF, PNG, JPEG or ZIP up to 10 MB<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.zip" required /></label><button className="button primary">Share file</button></form>

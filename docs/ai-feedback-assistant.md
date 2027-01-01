@@ -5,7 +5,10 @@
 1. A team member opens a project in Team workspace.
 2. In **AI feedback assistant**, they review the disclosure and select **Generate summary**.
 3. After confirming the OpenAI request, they see a summary, suggested next steps, open questions and an editable draft reply.
-4. They review and copy the draft. Sending a message remains a separate team action.
+4. They review the draft and select **Use in message** to load it into the
+   project's message composer. An existing draft is replaced only after
+   confirmation. **Copy draft** remains available.
+5. They review the message in the composer and select **Send message** when ready.
 
 ## Figma handoff
 
