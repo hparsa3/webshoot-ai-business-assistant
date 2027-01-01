@@ -45,7 +45,7 @@ function TeamConversation({ messages, keyValue, mutate }: { messages: Message[];
   return <div className="team-conversation">{pinnedFirst(messages).map(m => <div className="activity" key={m.id}>
     <div><strong>{m.author}</strong><small>{m.text}</small>
       {m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}<time>{m.time}</time>
-      {mutate && <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} mutate={mutate} />}</div>
+      {mutate && <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} canDelete mutate={mutate} />}</div>
   </div>)}</div>;
 }
 
@@ -160,7 +160,7 @@ function TeamInbox({ workspace, keyValue, run, refresh }: { workspace: TeamWorks
       {pinnedFirst(messages).map(m => <div className="inbox-message" key={m.id}>
         <div><strong>{m.author === 'You' ? 'Client' : m.author}</strong><small>{activityDate(m.time)}</small></div>
         <p>{m.text}</p>{m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}
-        <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} mutate={mutate} />
+        <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} canDelete mutate={mutate} />
       </div>)}
       <TeamMessageComposer key={project.id} onSend={(text, image) => run(
         () => teamRequest(keyValue, '/projects/' + project.id + '/messages', 'POST', { text, image }), 'Message sent.')} />

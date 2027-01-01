@@ -83,3 +83,18 @@ class MessageControlsTests(unittest.TestCase):
             self.client.post("/portal-api/projects/pa/messages", headers=self.headers, json={"text": "Hello"})
             with self.sessions() as db:
                 self.assertEqual(db.query(MessageEmailJob).count(), 0)
+
+    def test_delete_message_permissions(self):
+        self.client.post("/portal-api/login", headers=self.headers, json={"email": "a@example.com", "password": "test-password-123"})
+        own = self.client.post("/portal-api/projects/pa/messages", headers=self.headers, json={"text": "Mine"}).json()["id"]
+        with patch.dict("os.environ", {"ADMIN_API_KEY": self.admin["X-Admin-Key"]}):
+            self.client.post("/portal-admin/projects/pa/messages", headers=self.admin, json={"text": "Team reply"})
+            messages = self.client.get("/portal-api/workspace").json()["messages"]
+            team = next(m["id"] for m in messages if m["author"] == "Webshoot Inc.")
+            self.assertEqual(self.client.delete("/portal-api/messages/" + team, headers=self.headers).status_code, 403)
+            self.assertEqual(self.client.delete("/portal-api/messages/" + own).status_code, 403)
+            self.assertEqual(self.client.delete("/portal-api/messages/" + own, headers=self.headers).status_code, 200)
+            self.client.post("/portal-api/logout", headers=self.headers)
+            self.client.post("/portal-api/login", headers=self.headers, json={"email": "b@example.com", "password": "test-password-123"})
+            self.assertEqual(self.client.delete("/portal-api/messages/" + team, headers=self.headers).status_code, 404)
+            self.assertEqual(self.client.delete("/portal-admin/messages/" + team, headers=self.admin).status_code, 200)

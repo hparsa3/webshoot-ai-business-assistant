@@ -526,9 +526,12 @@ def mark_team_message_read(message_id: str, db: Session = Depends(get_db)):
 
 @staff.delete("/messages/{message_id}")
 def delete_team_message(message_id: str, db: Session = Depends(get_db)):
-    message = db.scalar(select(PortalMessage).where(PortalMessage.id == message_id).with_for_update())
-    if not message:
-        raise HTTPException(404, "Message not found.")
+    message = get_message_for_update(message_id, db)
+    return remove_message(message, db)
+
+
+def remove_message(message: PortalMessage, db: Session):
+    message_id = message.id
     for model in (MessageImage, MessageRead, TeamMessageRead, MessageMetadata):
         db.execute(delete(model).where(model.message_id == message_id))
     db.execute(delete(MessageEmailJob).where(MessageEmailJob.message_id == message_id))
@@ -594,6 +597,14 @@ def clear_project_messages(project_id: str, db: Session):
 def client_edit_message(message_id: str, data: MessageEdit, user: PortalUser = Depends(current_user),
                         db: Session = Depends(get_db)):
     return update_message_text(get_message_for_update(message_id, db, user.id), data, "You", db)
+
+
+@router.delete("/messages/{message_id}", dependencies=[Depends(mutation_guard)])
+def client_delete_message(message_id: str, user: PortalUser = Depends(current_user), db: Session = Depends(get_db)):
+    message = get_message_for_update(message_id, db, user.id)
+    if message.author != "You":
+        raise HTTPException(403, "You can only delete your own messages.")
+    return remove_message(message, db)
 
 
 @router.patch("/messages/{message_id}/pin", dependencies=[Depends(mutation_guard)])
