@@ -27,6 +27,7 @@ from .booking import booking_start, booking_zone_name, lock_booking_schedule
 from .portal_api import router as portal_router, staff as portal_staff
 from .teaser_api import router as teaser_router, staff as teaser_staff
 from .teaser_media import preview_recovery_loop, wake_previews
+from .message_notifications import notification_loop
 from .account_api import router as account_router, staff as account_staff
 from .project_assistant import staff as assistant_staff
 from .client_management import staff as client_management_staff
@@ -133,6 +134,7 @@ async def lifespan(_: FastAPI):
                 connection.execute(text(f"ALTER TABLE inquiries ADD COLUMN {clause}{name} {sql_type}"))
     stop_recovery = threading.Event()
     threading.Thread(target=preview_recovery_loop, args=(stop_recovery,), name="recover-teaser-previews", daemon=True).start()
+    threading.Thread(target=notification_loop, args=(stop_recovery,), name="portal-message-email", daemon=True).start()
     try:
         yield
     finally:

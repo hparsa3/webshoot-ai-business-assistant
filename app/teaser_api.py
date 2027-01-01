@@ -18,7 +18,7 @@ from .mail import send_mail
 from .media_chunks import CHUNK_SIZE, add_chunk, has_chunks, read_chunks
 from .portal_api import current_user, mutation_guard, utc_timestamp
 from .project_status import change_project_status
-from .portal_models import (MessageImage, MessageRead, TeamMessageRead, MessageMetadata, PortalAttachment, PortalMessage, PortalProject, PortalUpdate, PortalUser, ProjectBooking)
+from .portal_models import (MessageImage, MessageRead, TeamMessageRead, MessageMetadata, MessageEmailJob, PortalAttachment, PortalMessage, PortalProject, PortalUpdate, PortalUser, ProjectBooking)
 from .booking import lock_booking_schedule
 from .teaser_media import preview_lock, wake_previews
 from .teaser_models import TeaserChunk, TeaserDriveSource, TeaserReview
@@ -211,6 +211,7 @@ def remove_project_records(project: PortalProject, db: Session, locks: ExitStack
     db.execute(delete(MessageRead).where(MessageRead.message_id.in_(message_ids)))
     db.execute(delete(TeamMessageRead).where(TeamMessageRead.message_id.in_(message_ids)))
     db.execute(delete(MessageMetadata).where(MessageMetadata.message_id.in_(message_ids)))
+    db.execute(delete(MessageEmailJob).where(MessageEmailJob.message_id.in_(message_ids)))
     for model in (PortalAttachment, PortalMessage, PortalUpdate, ProjectBooking):
         db.execute(delete(model).where(model.project_id == project.id))
     db.delete(project)

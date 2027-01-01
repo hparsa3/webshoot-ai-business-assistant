@@ -20,7 +20,8 @@ from sqlalchemy.orm import Session
 from .database import get_db, SessionLocal
 from .models import InquiryRecord
 from .portal_events import event_stream, snapshot
-from .portal_models import MessageImage, MessageRead, TeamMessageRead, MessageMetadata, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser, ProjectBooking
+from .portal_models import MessageImage, MessageRead, TeamMessageRead, MessageMetadata, MessageEmailJob, PortalAttachment, PortalMessage, PortalProject, PortalSession, PortalUpdate, PortalUser, ProjectBooking
+from .message_notifications import enqueue_message_email
 from .booking import booking_start, booking_zone_name, booking_data, lock_booking_schedule
 from .portal_security import hash_password, token_hash, verify_password
 from .project_status import change_project_status
@@ -464,6 +465,7 @@ def send_message(project_id: str, data: ClientMessageCreate, user: PortalUser = 
     db.flush()
     if image:
         db.add(MessageImage(message_id=message.id, media_type=image[0], content=image[1]))
+    enqueue_message_email(db, message)
     db.commit()
     db.refresh(message)
     return message_data(message, {message.id} if image else set())
@@ -529,6 +531,7 @@ def delete_team_message(message_id: str, db: Session = Depends(get_db)):
         raise HTTPException(404, "Message not found.")
     for model in (MessageImage, MessageRead, TeamMessageRead, MessageMetadata):
         db.execute(delete(model).where(model.message_id == message_id))
+    db.execute(delete(MessageEmailJob).where(MessageEmailJob.message_id == message_id))
     db.delete(message)
     db.commit()
     return {"status": "deleted"}
@@ -580,7 +583,7 @@ def pin_message(message: PortalMessage, data: MessagePin, db: Session):
 
 def clear_project_messages(project_id: str, db: Session):
     ids = select(PortalMessage.id).where(PortalMessage.project_id == project_id)
-    for model in (MessageImage, MessageRead, TeamMessageRead, MessageMetadata):
+    for model in (MessageImage, MessageRead, TeamMessageRead, MessageMetadata, MessageEmailJob):
         db.execute(delete(model).where(model.message_id.in_(ids)))
     db.execute(delete(PortalMessage).where(PortalMessage.project_id == project_id))
     db.commit()
@@ -771,5 +774,6 @@ def staff_message(project_id: str, data: ClientMessageCreate, db: Session = Depe
     db.flush()
     if image:
         db.add(MessageImage(message_id=message.id, media_type=image[0], content=image[1]))
+    enqueue_message_email(db, message)
     db.commit()
     return {"status": "saved"}

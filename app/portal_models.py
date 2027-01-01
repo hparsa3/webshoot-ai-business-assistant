@@ -88,6 +88,18 @@ class MessageMetadata(Base):
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class MessageEmailJob(Base):
+    __tablename__ = "portal_message_email_jobs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    message_id: Mapped[str] = mapped_column(String(36), unique=True, nullable=False)
+    recipient: Mapped[str] = mapped_column(String(254), nullable=False)
+    audience: Mapped[str] = mapped_column(String(12), nullable=False)
+    project_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    state: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class MessageImage(Base):
     __tablename__ = "portal_message_images"
     message_id: Mapped[str] = mapped_column(ForeignKey("portal_messages.id", ondelete="CASCADE"), primary_key=True)

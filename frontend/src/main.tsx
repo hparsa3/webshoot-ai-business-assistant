@@ -418,7 +418,7 @@ function App() {
   if (accessMode === 'account-access-complete') return <main className="login-page"><section className="panel login-panel">
     <h1>Password saved</h1><a className="button primary" href="#/overview">Continue to sign in</a></section></main>;
   if (path.split('/')[0] === 'delivery') return <DeliveryPage token={path.split('/')[1] || ''} />;
-  if (path.split('/')[0] === 'team') return <TeamConsole clientId={path.split('/')[1] === 'clients' ? path.split('/')[2] : undefined} />;
+  if (path.split('/')[0] === 'team') return <TeamConsole clientId={path.split('/')[1] === 'clients' ? path.split('/')[2] : undefined} showMessages={path.split('/')[1] === 'messages'} />;
   if (loading) return <main className="login-page"><p role="status">Loading workspace…</p></main>;
   if (!workspace && error) return <main className="login-page"><div className="panel"><p role="alert" className="error">{error}</p><button className="button primary" onClick={refresh}>Retry</button></div></main>;
   if (!workspace) return <LoginScreen onLogin={refresh} />;

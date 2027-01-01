@@ -559,10 +559,11 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
   </div>;
 }
 
-export function TeamConsole({ clientId }: { clientId?: string }) {
+export function TeamConsole({ clientId, showMessages = false }: { clientId?: string; showMessages?: boolean }) {
   const [keyValue, setKeyValue] = useState('');
   const [workspace, setWorkspace] = useState<TeamWorkspace | null>(null);
-  const [section, setSection] = useState<'projects' | 'clients' | 'messages' | 'client' | 'create'>('projects');
+  const [section, setSection] = useState<'projects' | 'clients' | 'messages' | 'client' | 'create'>(showMessages ? 'messages' : 'projects');
+  useEffect(() => { if (showMessages) setSection('messages'); }, [showMessages]);
   const [clientSearch, setClientSearch] = useState('');
   const [editingClient, setEditingClient] = useState('');
   const [editingProject, setEditingProject] = useState('');

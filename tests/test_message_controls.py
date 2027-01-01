@@ -10,6 +10,8 @@ from app.database import Base, get_db
 from app.main import app
 from app.portal_models import PortalUser, PortalProject
 from app.portal_security import hash_password
+from app.portal_models import MessageEmailJob
+from app.message_notifications import deliver_one
 from datetime import date
 
 
@@ -55,3 +57,29 @@ class MessageControlsTests(unittest.TestCase):
             self.assertEqual(self.client.delete("/portal-api/projects/pb/messages", headers=self.headers).status_code, 404)
             self.assertEqual(self.client.delete("/portal-api/projects/pa/messages", headers=self.headers).status_code, 200)
             self.assertEqual(self.client.get("/portal-admin/workspace", headers=self.admin).json()["messages"], [])
+
+    def test_opt_in_message_email_jobs_and_delivery(self):
+        self.client.post("/portal-api/login", headers=self.headers, json={"email": "a@example.com", "password": "test-password-123"})
+        with patch.dict("os.environ", {"MESSAGE_EMAIL_NOTIFICATIONS": "true", "TEAM_NOTIFICATION_EMAIL": "team@example.com",
+                                        "ADMIN_API_KEY": self.admin["X-Admin-Key"],
+                                        "PUBLIC_PORTAL_URL": "https://portal.example.com/portal"}), \
+             patch("app.message_notifications.send_mail", return_value=True) as send:
+            self.client.post("/portal-api/projects/pa/messages", headers=self.headers, json={"text": "Private text"})
+            self.client.post("/portal-admin/projects/pa/messages", headers=self.admin, json={"text": "Reply"})
+            with self.sessions() as db:
+                jobs = db.query(MessageEmailJob).all()
+                self.assertEqual({j.recipient for j in jobs}, {"team@example.com", "a@example.com"})
+            self.assertTrue(deliver_one(self.sessions))
+            self.assertTrue(deliver_one(self.sessions))
+            self.assertFalse(deliver_one(self.sessions))
+            self.assertEqual(send.call_count, 2)
+            self.assertNotIn("Private text", str(send.call_args_list))
+            with self.sessions() as db:
+                self.assertEqual({j.state for j in db.query(MessageEmailJob).all()}, {"sent"})
+
+    def test_disabled_notifications_do_not_queue(self):
+        with patch.dict("os.environ", {"MESSAGE_EMAIL_NOTIFICATIONS": "false"}):
+            self.client.post("/portal-api/login", headers=self.headers, json={"email": "a@example.com", "password": "test-password-123"})
+            self.client.post("/portal-api/projects/pa/messages", headers=self.headers, json={"text": "Hello"})
+            with self.sessions() as db:
+                self.assertEqual(db.query(MessageEmailJob).count(), 0)

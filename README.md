@@ -111,7 +111,7 @@ The client portal connects to `GET /portal-api/events` using the signed-in sessi
 
 Open a project and select **Upload file** to attach a PDF, PNG, JPEG or ZIP up to 10 MB. Select **Preview** on a file row to see its details and download it. The server checks the extension, file signature, size and project ownership. Staff can upload through `POST /portal-admin/projects/{project_id}/files?name=filename.pdf` using the admin key and a raw `application/octet-stream` body. Staff can list files with `GET /portal-admin/projects/{project_id}/files` and download with `GET /portal-admin/files/{file_id}/download`.
 
-File contents are stored in the database. Signature checks do not detect malware. Add malware scanning and object storage with appropriate backup and retention controls before handling larger volumes or untrusted files in production. Project messages are stored in the portal and do not send email notifications.
+File contents are stored in the database. Signature checks do not detect malware. Add malware scanning and object storage with appropriate backup and retention controls before handling larger volumes or untrusted files in production. Project messages are stored in the portal. Optional email alerts can be enabled with `MESSAGE_EMAIL_NOTIFICATIONS=true` and `TEAM_NOTIFICATION_EMAIL` after configuring the mail sender. See the [deployment checklist](docs/deployment-checklist.md) for details.
 
 ## Try the inquiry endpoint
 
