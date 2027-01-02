@@ -123,7 +123,13 @@ class PortalHttpSmoke(unittest.TestCase):
             finally:
                 if stream:
                     stream.close()
-                process.terminate()
+                # Windows virtualenv launchers can leave the Python child alive
+                # when only the launcher is terminated, keeping SQLite locked.
+                if os.name == "nt" and process.poll() is None:
+                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+                else:
+                    process.terminate()
                 try:
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { teamRequest } from './team-api';
+import { OpportunitySchedule } from './OpportunitySchedule';
 
 interface Source { title: string; url: string; brief: string }
 interface Assessment { fit: 'high' | 'medium' | 'low' | 'uncertain'; needs: string[]; evidence: string[];
@@ -69,6 +70,7 @@ export function TeamOpportunities({ keyValue }: { keyValue: string }) {
   const [saved, setSaved] = useState<Saved[]>([]);
   const [filter, setFilter] = useState<'all' | 'due' | 'upcoming' | 'unscheduled' | 'closed'>('all');
   const [savedSearch, setSavedSearch] = useState('');
+  const [reloadSaved, setReloadSaved] = useState(0);
   const [today, setToday] = useState(localDay);
   useEffect(() => {
     const timer = window.setInterval(() => setToday(localDay()), 60000);
@@ -84,6 +86,13 @@ export function TeamOpportunities({ keyValue }: { keyValue: string }) {
       .catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
   }, [keyValue]);
+  useEffect(() => {
+    if (!reloadSaved) return;
+    let active = true;
+    teamRequest<Saved[]>(keyValue, '/opportunities').then(rows => { if (active) setSaved(rows); })
+      .catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [keyValue, reloadSaved]);
   async function run(operation: () => Promise<void>) {
     setBusy(true); setError(''); setNotice('');
     try { await operation(); } catch (e) { setError(e instanceof Error ? e.message : 'Request failed.'); }
@@ -167,6 +176,7 @@ export function TeamOpportunities({ keyValue }: { keyValue: string }) {
     </div>
     {!!results.length && <section className="opportunity-section"><h3>Discovery results</h3>{results.map((r, i) =>
       <OpportunityCard key={r.source.url || i} result={r} busy={busy} today={today} onSave={draft => save(r, draft)} />)}</section>}
+    <OpportunitySchedule keyValue={keyValue} onRefresh={() => setReloadSaved(n => n + 1)} />
     <section className="opportunity-section">
     <h3>Saved opportunities ({saved.length})</h3>
     <p className="muted">Follow-up dates use your local calendar date. Review and update each opportunity below.</p>

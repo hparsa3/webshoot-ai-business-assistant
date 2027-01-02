@@ -40,6 +40,7 @@ from .bank_reconciliation import router as bank_router
 from .accountant_package import router as accountant_package_router
 from .accounting_review import router as accounting_review_router
 from .opportunity_agent import router as opportunity_router, ensure_opportunity_columns
+from .opportunity_schedule import router as opportunity_schedule_router, schedule_loop
 
 
 logger = logging.getLogger(__name__)
@@ -150,6 +151,7 @@ async def lifespan(_: FastAPI):
     stop_recovery = threading.Event()
     threading.Thread(target=preview_recovery_loop, args=(stop_recovery,), name="recover-teaser-previews", daemon=True).start()
     threading.Thread(target=notification_loop, args=(stop_recovery,), name="portal-message-email", daemon=True).start()
+    threading.Thread(target=schedule_loop, args=(stop_recovery,), name="opportunity-schedule", daemon=True).start()
     try:
         yield
     finally:
@@ -177,6 +179,7 @@ app.include_router(bank_router, dependencies=[Depends(require_admin_key)])
 app.include_router(accountant_package_router, dependencies=[Depends(require_admin_key)])
 app.include_router(accounting_review_router, dependencies=[Depends(require_admin_key)])
 app.include_router(opportunity_router, dependencies=[Depends(require_admin_key)])
+app.include_router(opportunity_schedule_router, dependencies=[Depends(require_admin_key)])
 
 
 @app.get("/booking-config", tags=["booking"])

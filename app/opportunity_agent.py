@@ -104,6 +104,11 @@ def ensure_opportunity_columns(connection):
             connection.execute(text(f"ALTER TABLE sales_opportunities ADD COLUMN {name} {sql_type}"))
 
 
+def lock_opportunity_sources(db):
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(713490224)"))
+
+
 def configured(name):
     value = os.getenv(name, "").strip()
     return value if value and not value.startswith("replace_") else ""
@@ -243,6 +248,7 @@ def list_opportunities(db: Session = Depends(get_db)):
 
 @router.post("", status_code=201)
 def save_opportunity(data: SaveInput, db: Session = Depends(get_db)):
+    lock_opportunity_sources(db)
     if data.url:
         existing = db.scalar(select(Opportunity).where(Opportunity.url == data.url))
         if existing:

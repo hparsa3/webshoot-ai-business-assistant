@@ -8,9 +8,15 @@ The team can also paste a brief from a source it is authorized to use. Save rele
 
 For each saved opportunity, enter a follow-up date and action, then save changes. The saved opportunities section highlights dates due today or earlier and offers filters for due, upcoming, unscheduled and closed opportunities. Dates use the viewer's local calendar. Won, lost and archived opportunities are excluded from due counts. Clear the date and save to remove a follow-up. These are in-portal reminders; email notifications and automatic outreach are not enabled.
 
+## Scheduled discovery
+
+In Team workspace → AI opportunities → Scheduled discovery, choose the local hour, IANA time zone, search query, service focus and maximum new results. Enable and save to opt in. The default is off. The server runs at most once per local date after the chosen hour and saves new cited sources with stage `new`. Existing source URLs are skipped. Review recent runs and refresh saved opportunities from the schedule panel.
+
+The search and assessment use OpenAI API credits. Failed or interrupted runs are recorded and are not automatically retried that day. Use manual discovery to retry. Disabling the schedule stops future runs; a request already sent to the provider cannot be recalled. The worker runs while the web service is awake. A sleeping or stopped instance can delay or miss a run. No messages or bids are sent automatically.
+
 ## Configuration
 
-Set `OPENAI_API_KEY` on the server. The existing `OPENAI_MODEL` setting controls assessment. `OPENAI_SEARCH_MODEL` controls discovery and defaults to `gpt-6.3-astra`. Select a model available to your API project that supports the Responses web search tool. Assessment requires structured output support. Search and assessment incur API usage when the team runs them. No scheduled search is enabled.
+Set `OPENAI_API_KEY` on the server. The existing `OPENAI_MODEL` setting controls assessment. `OPENAI_SEARCH_MODEL` controls discovery and defaults to `gpt-6.3-astra`. Select a model available to your API project that supports the Responses web search tool. Assessment requires structured output support. Search and assessment incur API usage when run manually or on an enabled schedule.
 
 The search result summary is AI-generated and can be incomplete. Source links and citations do not verify that a contract is open. The agent uses public search results and does not access private portals or download tender documents. Avoid placing confidential information in queries or briefs without authorization.
 
