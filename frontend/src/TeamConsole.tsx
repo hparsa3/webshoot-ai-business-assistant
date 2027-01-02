@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
-import { services, statuses, formatDate, serviceLabel } from './data';
+import { services, statuses, formatDate, serviceLabel, formatTimestamp } from './data';
 import type { Service, Status } from './data';
 import type { Message, PortalFile } from './data';
 import { teamDownload, teamRequest } from './team-api';
@@ -30,11 +30,7 @@ function loginDateLabel(timestamp: string | null) {
 }
 
 function activityDate(timestamp: string | null) {
-  if (!timestamp) return 'Date not recorded';
-  const date = new Date(timestamp);
-  return Number.isNaN(date.getTime()) ? 'Date not recorded' : date.toLocaleString(undefined, {
-    year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-  });
+  return formatTimestamp(timestamp);
 }
 
 function TeamStatus({ status }: { status: StaffProject['status'] }) {

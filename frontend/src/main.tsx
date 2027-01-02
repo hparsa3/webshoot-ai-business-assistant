@@ -4,7 +4,7 @@ import { Icon } from './icons';
 import { ImageAttachment } from './ImageAttachment';
 import { ClearConversation, MessageControls, pinnedFirst } from './MessageControls';
 import type { MessageMutation } from './MessageControls';
-import { formatDate, serviceLabel, services, statuses } from './data';
+import { formatDate, formatTimestamp, serviceLabel, services, statuses } from './data';
 import type { FileStatus, Message, PortalFile, Project, Service, Status } from './data';
 import { submitInquiry, portalRequest, PortalError, uploadProjectFile, encodeMessageImage } from './api';
 import type { PortalUser, Workspace } from './api';
@@ -64,7 +64,7 @@ function Overview({ projects, files, messages, user }: { projects: Project[]; fi
     <div className="dashboard-bottom">
       <section className="panel"><div className="section-heading"><h2>Recent activity</h2><Icon name="clock" /></div>
         {!messages.length && <p className="muted">No messages yet.</p>}
-        {messages.slice(-4).reverse().map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId}><span className="activity-dot" /><span><strong>{projects.find(p => p.id === m.projectId)?.name ?? 'Project'}</strong><small>{m.text}</small><time>{m.time}</time></span></a>)}
+        {messages.slice(-4).reverse().map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId}><span className="activity-dot" /><span><strong>{projects.find(p => p.id === m.projectId)?.name ?? 'Project'}</strong><small>{m.text}</small><time dateTime={m.time}>{formatTimestamp(m.time)}</time></span></a>)}
       </section>
       <section className="panel"><div className="section-heading"><h2>Next milestones</h2><Icon name="clock" /></div>
         {projects.map(p => <a className="milestone" href={'#/project/' + p.id} key={p.id}><span><strong>{p.milestone}</strong><small>{p.name}</small></span><Icon name="arrow" size={16} /></a>)}
@@ -172,7 +172,7 @@ function ProjectDetail({ project, files, onPreview, upload }: { project: Project
   return <><a href="#/projects" className="back-link"><Icon name="back" size={16} /> My projects</a>
     <Heading eyebrow={serviceLabel(project.service)} title={project.name} subtitle="Project details and shared updates." action={<LinkButton to={'messages/' + project.id} secondary icon="message">Message team</LinkButton>} />
     <div className="detail-grid"><section className="panel"><h2>Project overview</h2><dl className="details"><div><dt>Status</dt><dd><Badge status={project.status} /></dd></div><div><dt>Target date</dt><dd>{formatDate(project.target)}</dd></div>{project.booking && <div><dt>Confirmed booking</dt><dd>{project.booking.date} {project.booking.time} · {project.booking.timeZone}</dd></div>}<div><dt>Next milestone</dt><dd>{project.milestone}</dd></div></dl></section>
-      <section className="panel"><h2>Project updates</h2>{project.updates.map((u, i) => <div className="activity" key={i}><span className="activity-dot" /><span><strong>{u.title}</strong><small>{u.detail}</small><time>{u.date}</time></span></div>)}</section></div>
+      <section className="panel"><h2>Project updates</h2>{project.updates.map((u, i) => <div className="activity" key={i}><span className="activity-dot" /><span><strong>{u.title}</strong><small>{u.detail}</small><time>{formatTimestamp(u.date)}</time></span></div>)}</section></div>
     <section className="section"><div className="section-heading"><h2>Shared files</h2><a className="text-link" href="#/files">All files <Icon name="arrow" size={16} /></a></div><FileList files={files.filter(f => f.projectId === project.id)} onPreview={onPreview} /></section>
     <UploadForm key={project.id} projectId={project.id} upload={upload} />
   </>;
@@ -230,7 +230,7 @@ function Messages({ projects, messages, id, send, mutate, sync, embedded = false
       }}>Project conversation <span>{expanded ? '−' : '+'}</span></button>
       {expanded && <>
       {pinnedFirst(messages.filter(m => m.projectId === project.id && (m.text.toLowerCase().includes(query) || m.author.toLowerCase().includes(query)))).map(m => <div key={m.id} className={'bubble ' + (m.author === 'You' ? 'mine' : '')}>
-      <MessageControls message={m} canEdit={m.author === 'You'} mutate={mutate} timeLabel={m.time} /><p>{m.text}</p>
+      <MessageControls message={m} canEdit={m.author === 'You'} mutate={mutate} timeLabel={formatTimestamp(m.time)} /><p>{m.text}</p>
       {m.hasImage && <a href={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} target="_blank" rel="noreferrer"><img className="message-image" src={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} alt="Message attachment" /></a>}</div>)}
       <ClearConversation projectId={project.id} mutate={mutate} />
       <form onSubmit={async e => {
@@ -448,7 +448,7 @@ function App() {
   else if (page === 'messages') content = <Messages projects={projects} messages={messages} id={id} send={send} mutate={mutateMessages} sync={syncMessages} />;
   else if (page === 'request') content = <RequestForm user={user} />;
   else if (page === 'account') content = <><Heading eyebrow="Workspace" title="Account" subtitle="Your client account details." /><section className="panel request-form"><h2>{user.name}</h2><p>{user.email}</p><div className="actions"><LinkButton to="request" icon="plus">Start a Project</LinkButton><button className="button secondary" disabled={logoutBusy} onClick={() => void logout()}>{logoutBusy ? 'Signing out…' : 'Sign out'}</button></div></section></>;
-  else if (page === 'notifications') content = <><Heading eyebrow="Workspace" title="Notifications" subtitle="Recent messages from your project team." action={<button className="button secondary" onClick={() => void markRead()} disabled={!unreadCount || markingRead}>Mark all as read</button>} /><section className="panel">{notifications.map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId} onClick={() => { if (!readIds.has(m.id)) void markRead(m.id); }}><span className={'activity-dot ' + (readIds.has(m.id) ? 'read' : '')} /><span><strong>{projects.find(p => p.id === m.projectId)?.name}</strong><small>{m.text}</small><time>{m.time}</time></span></a>)}{!notifications.length && <p>No notifications yet.</p>}</section></>;
+  else if (page === 'notifications') content = <><Heading eyebrow="Workspace" title="Notifications" subtitle="Recent messages from your project team." action={<button className="button secondary" onClick={() => void markRead()} disabled={!unreadCount || markingRead}>Mark all as read</button>} /><section className="panel">{notifications.map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId} onClick={() => { if (!readIds.has(m.id)) void markRead(m.id); }}><span className={'activity-dot ' + (readIds.has(m.id) ? 'read' : '')} /><span><strong>{projects.find(p => p.id === m.projectId)?.name}</strong><small>{m.text}</small><time dateTime={m.time}>{formatTimestamp(m.time)}</time></span></a>)}{!notifications.length && <p>No notifications yet.</p>}</section></>;
   else content = <Empty title="Page not found" text="Choose a section from the navigation." />;
   return <div className="app-shell">
     <aside className={'sidebar ' + (menu ? 'open' : '')}>
