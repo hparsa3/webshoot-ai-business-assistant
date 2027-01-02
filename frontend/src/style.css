@@ -463,3 +463,44 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
   .section-heading { flex-wrap: wrap; align-items: flex-start; gap: 12px; }
   .inventory-navigation { margin-top: 16px; }
 }
+
+/* Vertical spacing between controls and the content they operate on. */
+.report-metrics {
+  gap: 12px;
+  margin-block: 18px;
+}
+.report-toolbar { margin-block: 16px; }
+.report-toolbar + .actions { margin-top: 12px; }
+.actions + .report-metrics,
+.actions + .report-table-wrap,
+.actions + .calendar-month,
+.actions + .ledger-entry {
+  margin-top: 18px;
+}
+.report-metrics + .report-table-wrap,
+.report-metrics + .ledger-entry,
+.report-metrics + .muted,
+.report-metrics + p {
+  margin-top: 16px;
+}
+.report-toolbar + .report-metrics,
+.filters + .report-metrics { margin-top: 18px; }
+.ledger-entry {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.ledger-entry .section-heading { margin-bottom: 0; }
+.ledger-documents {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 16px;
+}
+.ledger-documents .field { margin-bottom: 0; width: min(100%, 420px); }
+.inventory-form > .muted + .inventory-fields { margin-top: 16px; }
+.calendar-month + .calendar-grid { margin-top: 12px; }
+.team-accounting > .section-heading:not(:first-child) { margin-top: 24px; }
+.report-table-wrap + .muted,
+.inventory-categories + .report-table-wrap { margin-top: 16px; }
