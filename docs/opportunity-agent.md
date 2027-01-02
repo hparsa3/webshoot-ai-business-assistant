@@ -4,6 +4,10 @@ Open Team workspace → AI opportunities. Set the service focus and search for a
 
 The team can also paste a brief from a source it is authorized to use. Save relevant results, edit the outreach draft, record notes and move opportunities through new, reviewing, contacted, proposal, won, lost or archived. Saving a stage records the team's decision. The system does not contact companies or submit bids.
 
+## Follow-ups
+
+For each saved opportunity, enter a follow-up date and action, then save changes. The saved opportunities section highlights dates due today or earlier and offers filters for due, upcoming, unscheduled and closed opportunities. Dates use the viewer's local calendar. Won, lost and archived opportunities are excluded from due counts. Clear the date and save to remove a follow-up. These are in-portal reminders; email notifications and automatic outreach are not enabled.
+
 ## Configuration
 
 Set `OPENAI_API_KEY` on the server. The existing `OPENAI_MODEL` setting controls assessment. `OPENAI_SEARCH_MODEL` controls discovery and defaults to `gpt-6.3-astra`. Select a model available to your API project that supports the Responses web search tool. Assessment requires structured output support. Search and assessment incur API usage when the team runs them. No scheduled search is enabled.

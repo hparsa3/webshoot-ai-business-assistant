@@ -2,14 +2,14 @@
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import DateTime, JSON, String, Text, select
+from sqlalchemy import Date, DateTime, JSON, String, Text, inspect, text, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .database import Base, get_db
@@ -33,6 +33,8 @@ class Opportunity(Base):
     analysis: Mapped[dict] = mapped_column(JSON)
     stage: Mapped[str] = mapped_column(String(20), default="new")
     notes: Mapped[str] = mapped_column(Text, default="")
+    follow_up_date: Mapped[date | None] = mapped_column(Date)
+    follow_up_action: Mapped[str] = mapped_column(String(500), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
@@ -88,11 +90,37 @@ class UpdateInput(BaseModel):
     stage: Stage
     notes: str = Field(default="", max_length=4000)
     outreach_draft: str | None = Field(default=None, max_length=6000)
+    follow_up_date: date | None = None
+    follow_up_action: str | None = Field(default=None, max_length=500)
+
+
+def ensure_opportunity_columns(connection):
+    """Add follow-up fields to installations created before follow-up tracking."""
+    if connection.dialect.name == "postgresql":
+        connection.execute(text("SELECT pg_advisory_xact_lock(713490223)"))
+    columns = {c["name"] for c in inspect(connection).get_columns("sales_opportunities")}
+    for name, sql_type in (("follow_up_date", "DATE"), ("follow_up_action", "VARCHAR(500) NOT NULL DEFAULT ''")):
+        if name not in columns:
+            connection.execute(text(f"ALTER TABLE sales_opportunities ADD COLUMN {name} {sql_type}"))
 
 
 def configured(name):
     value = os.getenv(name, "").strip()
     return value if value and not value.startswith("replace_") else ""
+
+
+def provider_failure(exc, operation):
+    status = getattr(exc, "status_code", None)
+    logger.warning("Opportunity %s failed: %s (status %s)", operation, type(exc).__name__, status)
+    if status in (401, 403):
+        return HTTPException(502, "OpenAI rejected access. Check the server API key and project permissions.")
+    if status == 404:
+        return HTTPException(502, "The configured OpenAI model is unavailable to this project.")
+    if status == 429:
+        return HTTPException(503, "OpenAI rate or usage limit reached. Check API usage and retry later.")
+    if status == 400:
+        return HTTPException(502, "OpenAI rejected the request. Check model support for the requested tool or format.")
+    return HTTPException(502, "OpenAI could not complete the request. Please retry.")
 
 
 def assess_sources(sources, focus):
@@ -119,7 +147,9 @@ def assess_sources(sources, focus):
         if len(result.items) != len(sources) or set(by_index) != set(range(len(sources))):
             raise ValueError("Incomplete assessments")
         return [{"source": source, "assessment": by_index[i].model_dump()} for i, source in enumerate(sources)]
-    except (APIError, ValueError) as exc:
+    except APIError as exc:
+        raise provider_failure(exc, "assessment") from None
+    except ValueError as exc:
         logger.warning("Opportunity assessment failed: %s", type(exc).__name__)
         raise HTTPException(502, "AI assessment failed. Check the model configuration and retry.") from None
 
@@ -166,7 +196,9 @@ def search_sources(query, focus):
                         if annotation.title and brief:
                             sources.append({"title": annotation.title[:300], "url": url, "brief": brief})
         return sources[:8]
-    except (APIError, ValueError) as exc:
+    except APIError as exc:
+        raise provider_failure(exc, "search") from None
+    except ValueError as exc:
         logger.warning("Opportunity search failed: %s", type(exc).__name__)
         raise HTTPException(502, "Web search failed. Check OPENAI_SEARCH_MODEL and retry.") from None
 
@@ -199,6 +231,8 @@ def assess(data: Source, focus: str = SERVICES):
 def serialize(row):
     return {"id": row.id, "source": {"title": row.title, "url": row.url, "brief": row.brief},
             "assessment": row.analysis, "stage": row.stage, "notes": row.notes,
+            "followUpDate": row.follow_up_date.isoformat() if row.follow_up_date else None,
+            "followUpAction": row.follow_up_action or "",
             "createdAt": row.created_at.isoformat(), "updatedAt": row.updated_at.isoformat()}
 
 
@@ -225,6 +259,10 @@ def update_opportunity(id: str, data: UpdateInput, db: Session = Depends(get_db)
     if not row:
         raise HTTPException(404, "Opportunity not found.")
     row.stage, row.notes = data.stage, data.notes
+    if "follow_up_date" in data.model_fields_set:
+        row.follow_up_date = data.follow_up_date
+    if data.follow_up_action is not None:
+        row.follow_up_action = data.follow_up_action.strip()
     if data.outreach_draft is not None:
         row.analysis = {**row.analysis, "outreach_draft": data.outreach_draft}
     db.commit()

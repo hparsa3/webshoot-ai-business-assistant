@@ -39,7 +39,7 @@ from .quebec_ledger import router as ledger_router
 from .bank_reconciliation import router as bank_router
 from .accountant_package import router as accountant_package_router
 from .accounting_review import router as accounting_review_router
-from .opportunity_agent import router as opportunity_router
+from .opportunity_agent import router as opportunity_router, ensure_opportunity_columns
 
 
 logger = logging.getLogger(__name__)
@@ -131,6 +131,7 @@ def reconcile_paid_projects(connection):
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
     with engine.begin() as connection:
+        ensure_opportunity_columns(connection)
         ensure_ledger_columns(connection)
         ensure_portal_login_column(connection)
         ensure_portal_project_date_column(connection)

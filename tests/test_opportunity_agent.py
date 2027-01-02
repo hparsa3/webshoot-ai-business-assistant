@@ -9,7 +9,8 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
-from app.opportunity_agent import search_sources
+from app.opportunity_agent import ensure_opportunity_columns, provider_failure, search_sources
+from sqlalchemy import text
 
 ASSESSMENT = {"fit": "high", "needs": ["Video"], "evidence": ["Video production"],
               "gaps": ["Budget unknown"], "next_step": "Review brief", "outreach_draft": "Hello"}
@@ -47,9 +48,29 @@ class OpportunityTests(unittest.TestCase):
         id = response.json()["id"]
         self.assertEqual(self.client.post(path, json={**source, "assessment": ASSESSMENT}, headers=self.headers).status_code, 409)
         response = self.client.patch(path + "/" + id, json={"stage": "proposal", "notes": "Review",
-                                                            "outreach_draft": "Edited"}, headers=self.headers)
+            "outreach_draft": "Edited", "follow_up_date": "2027-06-12", "follow_up_action": "Call client"}, headers=self.headers)
         self.assertEqual(response.json()["assessment"]["outreach_draft"], "Edited")
+        self.assertEqual(response.json()["followUpDate"], "2027-06-12")
+        self.assertEqual(response.json()["followUpAction"], "Call client")
         self.assertEqual(self.client.get(path, headers=self.headers).json()[0]["stage"], "proposal")
+        response = self.client.patch(path + "/" + id, json={"stage": "proposal", "follow_up_date": None}, headers=self.headers)
+        self.assertIsNone(response.json()["followUpDate"])
+        self.assertEqual(response.json()["followUpAction"], "Call client")
+        self.assertEqual(self.client.patch(path + "/" + id, json={"stage": "proposal", "follow_up_date": "invalid"},
+                                           headers=self.headers).status_code, 422)
+
+    def test_existing_opportunities_survive_follow_up_migration(self):
+        engine = create_engine("sqlite://")
+        try:
+            with engine.begin() as connection:
+                connection.execute(text("CREATE TABLE sales_opportunities (id TEXT PRIMARY KEY)"))
+                connection.execute(text("INSERT INTO sales_opportunities VALUES ('existing')"))
+                ensure_opportunity_columns(connection)
+                ensure_opportunity_columns(connection)
+                row = connection.execute(text("SELECT id, follow_up_date, follow_up_action FROM sales_opportunities")).one()
+                self.assertEqual(tuple(row), ("existing", None, ""))
+        finally:
+            engine.dispose()
 
     def test_search_uses_cited_sources(self):
         annotation = SimpleNamespace(type="url_citation", url="https://example.com/rfp", title="RFP",
@@ -61,3 +82,11 @@ class OpportunityTests(unittest.TestCase):
             sources = search_sources("video contracts", "video")
         self.assertEqual(sources[0]["url"], "https://example.com/rfp")
         self.assertEqual(sources[0]["title"], "RFP")
+
+    def test_provider_errors_are_actionable_without_exposing_secrets(self):
+        for status, expected in ((401, 502), (404, 502), (429, 503), (400, 502)):
+            error = Exception("secret credential")
+            error.status_code = status
+            failure = provider_failure(error, "search")
+            self.assertEqual(failure.status_code, expected)
+            self.assertNotIn("secret credential", failure.detail)
