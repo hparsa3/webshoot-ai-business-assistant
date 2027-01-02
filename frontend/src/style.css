@@ -443,3 +443,23 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
   .inventory-fields { grid-template-columns: 1fr; }
   .inventory-wide { grid-column: auto; }
 }
+
+/* Keep headings, controls and their supporting text clearly separated. */
+.section-heading { margin-bottom: 20px; }
+.section-heading .actions, .section-heading .pdf-export { margin-top: 0; }
+.section-heading > div:first-child > .muted, .section-heading > .muted { margin-top: 8px; }
+:is(h1, h2, h3, h4) + :is(.filters, .actions, .report-toolbar, .field) { margin-top: 14px; }
+.panel h3 + .muted, .inventory-form > h3 + .muted { margin-top: 8px; }
+.inventory-form > h3 { margin-bottom: 16px; }
+.inventory-navigation { margin: 22px 0 24px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.inventory-ledger > .filters { margin-top: 16px; }
+.inventory-bank { border-top: 1px solid var(--line); padding-top: 20px; }
+.export-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.export-actions .button, .export-actions .pdf-export .button {
+  min-height: 38px; min-width: 110px; padding: 9px 12px; font-size: 13px; font-weight: 700;
+}
+.pdf-export { display: inline-flex; flex-direction: column; align-items: flex-start; }
+@media (max-width: 640px) {
+  .section-heading { flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+  .inventory-navigation { margin-top: 16px; }
+}

@@ -54,7 +54,7 @@ function PerformanceReports({ keyValue }: { keyValue: string }) {
   const max = Math.max(1, ...(report?.series.map(row => row.counts[metric]) ?? []));
   return <section className="panel team-reports"><div className="section-heading"><div><p className="eyebrow">Performance</p>
     <h2>Team reports</h2><p className="muted">Project activity by period and service.</p></div>
-    <div className="actions"><button className="button secondary compact" disabled={!report} onClick={() => report && exportCsv(report)}>Export CSV</button>
+    <div className="actions export-actions"><button className="button secondary compact" disabled={!report} onClick={() => report && exportCsv(report)}>Export CSV</button>
     <PdfExport keyValue={keyValue} path={`performance.pdf?period=${period}&anchor=${anchor}`} disabled={!report} /></div></div>
     <div className="filters" aria-label="Report period">{periods.map(p => <button key={p.id} aria-pressed={period === p.id}
       className={period === p.id ? 'selected' : ''} onClick={() => setPeriod(p.id)}>{p.label}</button>)}</div>
@@ -127,7 +127,7 @@ function PaymentReports({ keyValue }: { keyValue: string }) {
   const max = Math.max(1, ...(report?.series.map(row => Number(row.amounts[currency] ?? 0)) ?? []));
   return <section className="panel team-reports"><div className="section-heading"><div><p className="eyebrow">Payments</p>
     <h2>Confirmed payments</h2><p className="muted">Amounts confirmed by the team, grouped by currency.</p></div>
-    <div className="actions"><button className="button secondary compact" disabled={!report} onClick={() => report && exportPayments(report)}>Export CSV</button>
+    <div className="actions export-actions"><button className="button secondary compact" disabled={!report} onClick={() => report && exportPayments(report)}>Export CSV</button>
     <PdfExport keyValue={keyValue} path={`payments.pdf?period=${period}&anchor=${anchor}`} disabled={!report} /></div></div>
     <div className="filters" aria-label="Payment report period">{periods.map(p => <button key={p.id} aria-pressed={period === p.id}
       className={period === p.id ? 'selected' : ''} onClick={() => setPeriod(p.id)}>{p.label}</button>)}</div>

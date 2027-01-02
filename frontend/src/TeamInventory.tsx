@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { teamRequest } from './team-api';
 import { PdfExport } from './PdfExport';
+import { TeamBank } from './TeamBank';
 
 export interface Purchase {
   id: string; purchase_date: string; vendor: string; item: string; category: string;
@@ -94,6 +95,7 @@ export function PurchaseForm({ purchase, onSave, onCancel, kind = 'purchase' }: 
 }
 
 export function TeamInventory({ keyValue }: { keyValue: string }) {
+  const [view, setView] = useState<'purchases' | 'reports' | 'bank'>('purchases');
   const year = new Date().getFullYear();
   const [start, setStart] = useState(`${year}-01-01`);
   const [end, setEnd] = useState(`${year}-12-31`);
@@ -106,8 +108,8 @@ export function TeamInventory({ keyValue }: { keyValue: string }) {
   const [exporting, setExporting] = useState(false);
   const formRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (editing) formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [editing]);
+    if (editing && view === 'purchases') formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [editing, view]);
   const valid = !start || !end || start <= end;
   const params = new URLSearchParams();
   if (start) params.set('start', start);
@@ -151,14 +153,19 @@ export function TeamInventory({ keyValue }: { keyValue: string }) {
   const setYear = (y: number) => { setStart(`${y}-01-01`); setEnd(`${y}-12-31`); };
   return <section className="panel team-inventory">
     <div className="section-heading"><div><p className="eyebrow">Company records</p><h2>Inventory & purchases</h2>
-      <p className="muted">Record company purchases and export a dated ledger for bookkeeping.</p></div>
-      <div className="actions"><button className="button secondary" disabled={!report || exporting} onClick={exportCsv}>{exporting ? 'Exporting…' : 'Export CSV'}</button>
-      <PdfExport keyValue={keyValue} path={'purchases.pdf' + query} disabled={!report} /></div></div>
+      <p className="muted">Record purchases, review reports and reconcile bank transactions.</p></div></div>
+    <div className="filters inventory-navigation" aria-label="Inventory sections">
+      {([['purchases', 'Record purchases'], ['reports', 'Purchase reports'], ['bank', 'Bank reconciliation']] as const).map(([id, label]) =>
+        <button key={id} type="button" className={view === id ? 'selected' : ''} aria-pressed={view === id}
+          onClick={() => { setView(id); setError(''); setNotice(''); }}>{label}</button>)}
+    </div>
     {notice && <p role="status" className="muted">{notice}</p>}
     {error && <p role="alert" className="error">{error}</p>}
-    <div ref={formRef}><PurchaseForm key={formKey + ':' + (editing?.id ?? 'new')} purchase={editing} onSave={save}
+    <div ref={formRef} hidden={view !== 'purchases'}><PurchaseForm key={formKey + ':' + (editing?.id ?? 'new')} purchase={editing} onSave={save}
       onCancel={() => { setEditing(null); setFormKey(n => n + 1); }} /></div>
-    <section className="inventory-ledger"><h3>Purchase reports</h3>
+    {view === 'reports' && <section className="inventory-ledger"><div className="section-heading"><h3>Purchase reports</h3>
+      <div className="actions export-actions"><button className="button secondary compact" disabled={!report || exporting} onClick={exportCsv}>{exporting ? 'Exporting…' : 'Export CSV'}</button>
+        <PdfExport keyValue={keyValue} path={'purchases.pdf' + query} disabled={!report} /></div></div>
       <div className="filters"><button onClick={() => setYear(year)}>This year</button><button onClick={() => setYear(year - 1)}>Last year</button>
         <button onClick={() => { setStart(''); setEnd(''); }}>All time</button></div>
       <div className="report-toolbar"><label className="field">From<input type="date" value={start} onChange={e => setStart(e.target.value)} /></label>
@@ -178,11 +185,12 @@ export function TeamInventory({ keyValue }: { keyValue: string }) {
             {report.purchases.map(p => <tr key={p.id}><td>{p.purchase_date}</td><td><strong>{p.item}</strong><br /><small>{p.vendor}</small></td>
               <td>{p.category}</td><td>{p.quantity}</td><td>{p.document_type === 'credit_note' ? 'Credit · ' : ''}{money(p.currency, p.total)}</td>
               <td>{p.gst ?? '—'} · {p.qst ?? '—'}{p.tax && !p.gst && !p.qst ? ' (legacy ' + p.tax + ')' : ''}</td>
-              <td><div className="actions"><button className="button secondary compact" onClick={() => { setEditing(p); setNotice(''); }}>Edit</button>
+              <td><div className="actions"><button className="button secondary compact" onClick={() => { setView('purchases'); setEditing(p); setNotice(''); }}>Edit</button>
                 <button className="button danger compact" onClick={() => void remove(p)}>Delete</button></div></td></tr>)}
           </tbody></table></div>}
       </>}
       <p className="muted">Keep original receipts and invoices. CSV exports the selected period. Currency totals are separate.</p>
-    </section>
+    </section>}
+    {view === 'bank' && <TeamBank keyValue={keyValue} embedded />}
   </section>;
 }

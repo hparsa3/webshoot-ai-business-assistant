@@ -101,7 +101,7 @@ export function TeamAccounting({ keyValue }: { keyValue: string }) {
     <div ref={form}><PurchaseForm key={kind + ':' + (editing?.id ?? 'new')} kind={kind} purchase={editing} onSave={save}
       onCancel={() => setEditing(null)} /></div>
     {notice && <p role="status" className="muted">{notice}</p>}
-    <div className="section-heading"><h3>Accountant report</h3><div className="actions">
+    <div className="section-heading"><h3>Accountant report</h3><div className="actions export-actions">
       <button className="button secondary compact" disabled={!report} onClick={() => void download(keyValue, 'report.csv' + query, 'webshoot-accounting.csv')
         .catch(err => setError(err.message))}>Export CSV</button>
       <PdfExport keyValue={keyValue} base="/portal-admin/ledger/" path={'report.pdf' + query} disabled={!report} /></div></div>

@@ -54,7 +54,7 @@ function TransactionDetails({ row, keyValue, refresh }: { row: Transaction; keyV
   </div>;
 }
 
-export function TeamBank({ keyValue }: { keyValue: string }) {
+export function TeamBank({ keyValue, embedded = false }: { keyValue: string; embedded?: boolean }) {
   const year = new Date().getFullYear();
   const [start, setStart] = useState(`${year}-01-01`);
   const [end, setEnd] = useState(`${year}-12-31`);
@@ -97,7 +97,7 @@ export function TeamBank({ keyValue }: { keyValue: string }) {
   function getFile(path: string, name: string) {
     void bankDownload(keyValue, path, name).catch(err => setError(err.message));
   }
-  return <section className="panel team-accounting">
+  return <section className={embedded ? 'team-accounting inventory-bank' : 'panel team-accounting'}>
     <div className="section-heading"><div><p className="eyebrow">Accounting</p><h2>Bank reconciliation</h2>
       <p className="muted">Import CAD bank transactions and manually match them to ledger entries.</p></div></div>
     <form className="inventory-form" onSubmit={importFile}><h3>Import bank CSV</h3>
@@ -109,7 +109,7 @@ export function TeamBank({ keyValue }: { keyValue: string }) {
         <button type="button" className="button secondary" onClick={() => getFile('template.csv', 'bank-import-template.csv')}>Download template</button></div>
     </form>
     {notice && <p role="status" className="muted">{notice}</p>}{error && <p role="alert" className="error">{error}</p>}
-    <div className="section-heading"><h3>Transactions</h3><div className="actions">
+    <div className="section-heading"><h3>Transactions</h3><div className="actions export-actions">
       <button className="button secondary compact" disabled={!report} onClick={() => getFile('report.csv' + query, 'webshoot-reconciliation.csv')}>Export CSV</button>
       <PdfExport keyValue={keyValue} base="/portal-admin/bank/" path={'report.pdf' + query} disabled={!report} /></div></div>
     <div className="report-toolbar"><label className="field">From<input type="date" value={start} onChange={e => setStart(e.target.value)} /></label>
