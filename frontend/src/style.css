@@ -307,6 +307,11 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .inbox-alert { padding: 12px 16px; border: 1px solid #e4cb91; background: #f7ead0; border-radius: 8px; margin-bottom: 16px; }
 .inbox-alert button { border: 0; background: none; text-decoration: underline; color: inherit; }
 .inbox-threads { display: grid; gap: 6px; }
+.inbox-thread-row { display: flex; align-items: center; gap: 12px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; }
+.inbox-thread-row.chosen { background: #f0ece2; }
+.inbox-thread-row .inbox-thread { flex: 1; min-width: 0; border: 0; }
+.inline-conversation-delete { flex: 0 0 auto; }
+.inline-conversation-delete .error { max-width: 160px; font-size: 12px; }
 .inbox-thread { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; padding: 12px; background: transparent; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); }
 .inbox-thread span:first-child { display: grid; gap: 3px; }
 .inbox-thread.chosen { background: #f0ece2; }

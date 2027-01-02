@@ -56,17 +56,17 @@ export function MessageControls({ message, canEdit, canDelete = canEdit, mutate,
   </div>;
 }
 
-export function ClearConversation({ projectId, mutate }: { projectId: string; mutate: MessageMutation }) {
+export function ClearConversation({ projectId, mutate, inline = false, label }: { projectId: string; mutate: MessageMutation; inline?: boolean; label?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  return <div className="clear-conversation">
-    <button className="table-action delete" disabled={busy} onClick={async () => {
+  return <div className={inline ? 'inline-conversation-delete' : 'clear-conversation'}>
+    <button type="button" className="table-action delete" aria-label={label} disabled={busy} onClick={async () => {
       if (!window.confirm('Clear the entire conversation? All messages and photos will be permanently removed for both the client and team.')) return;
       setBusy(true); setError('');
       try { await mutate('/projects/' + projectId + '/messages', 'DELETE'); }
       catch (err) { setError(err instanceof Error ? err.message : 'Could not clear conversation.'); }
       finally { setBusy(false); }
-    }}>Clear conversation</button>
+    }}>{inline ? 'Delete' : 'Clear conversation'}</button>
     {error && <p className="error" role="alert">{error}</p>}
   </div>;
 }

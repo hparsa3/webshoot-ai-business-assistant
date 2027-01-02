@@ -159,10 +159,13 @@ function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { work
     {!threads.length && <p className="muted">No matching conversations.</p>}
     <div className="inbox-threads">{threads.map(p => {
       const unread = workspace.messages.filter(m => m.projectId === p.id && m.author === 'You' && !read.has(m.id)).length;
-      return <button key={p.id} aria-expanded={selected === p.id} className={'inbox-thread ' + (selected === p.id ? 'chosen' : '')} onClick={() => void open(p.id)}>
-        <span><strong>{workspace.users.find(u => u.id === p.userId)?.name ?? 'Client'}</strong><small>{p.name}</small></span>
+      const clientName = workspace.users.find(u => u.id === p.userId)?.name ?? 'Client';
+      return <div key={p.id} className={'inbox-thread-row ' + (selected === p.id ? 'chosen' : '')}>
+        <ClearConversation projectId={p.id} mutate={mutate} inline label={'Delete conversation with ' + clientName + ' for ' + p.name} />
+        <button aria-expanded={selected === p.id} className="inbox-thread" onClick={() => void open(p.id)}>
+        <span><strong>{clientName}</strong><small>{p.name}</small></span>
         {!!unread && <span className="unread-count">{unread} new</span>}
-      </button>;
+      </button></div>;
     })}</div>
     {project && <div className="inbox-detail"><h3>{project.name}</h3>
       {messages.some(m => m.author === 'You' && !read.has(m.id)) && <button className="button secondary compact" onClick={() => void open(project.id)}>Mark new messages as read</button>}
