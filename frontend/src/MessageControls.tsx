@@ -3,10 +3,6 @@ import type { Message } from './data';
 
 export type MessageMutation = (path: string, method: string, data?: unknown) => Promise<void>;
 
-export function pinnedFirst(messages: Message[]) {
-  return [...messages].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
-}
-
 export function MessageControls({ message, canEdit, canDelete = canEdit, mutate, authorLabel, timeLabel }: {
   message: Message; canEdit: boolean; canDelete?: boolean; mutate: MessageMutation; authorLabel?: string; timeLabel?: string;
 }) {
@@ -36,13 +32,13 @@ export function MessageControls({ message, canEdit, canDelete = canEdit, mutate,
         {timeLabel && <small>{timeLabel}</small>}
         {message.pinned && <small className="message-pinned">Pinned</small>} {message.editedAt && <small>Edited</small>}</span>
       <div className="message-action-buttons">
-      {!editing && canDelete && <button type="button" className="message-delete" disabled={busy} onClick={() => void remove()}>Delete</button>}
       {!editing && <details ref={menu} className="message-menu" onKeyDown={e => { if (e.key === 'Escape') closeMenu(); }}
         onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) closeMenu(); }}>
         <summary aria-label="Message actions" title="Message actions">⋯</summary>
         <div className="message-menu-items">
           {canEdit && <button type="button" disabled={busy} onClick={() => { closeMenu(); setDraft(message.text); setEditing(true); }}>Edit</button>}
           <button type="button" disabled={busy} onClick={() => { closeMenu(); void action('/messages/' + message.id + '/pin', { pinned: !message.pinned }); }}>{message.pinned ? 'Unpin' : 'Pin'}</button>
+          {canDelete && <button type="button" className="danger-text" disabled={busy} onClick={() => void remove()}>Delete</button>}
         </div>
       </details>}
       </div>
@@ -56,17 +52,17 @@ export function MessageControls({ message, canEdit, canDelete = canEdit, mutate,
   </div>;
 }
 
-export function ClearConversation({ projectId, mutate, inline = false, label }: { projectId: string; mutate: MessageMutation; inline?: boolean; label?: string }) {
+export function ClearConversation({ projectId, mutate }: { projectId: string; mutate: MessageMutation }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  return <div className={inline ? 'inline-conversation-delete' : 'clear-conversation'}>
-    <button type="button" className="table-action delete" aria-label={label} disabled={busy} onClick={async () => {
+  return <div className="clear-conversation">
+    <button type="button" className="table-action delete" disabled={busy} onClick={async () => {
       if (!window.confirm('Clear the entire conversation? All messages and photos will be permanently removed for both the client and team.')) return;
       setBusy(true); setError('');
       try { await mutate('/projects/' + projectId + '/messages', 'DELETE'); }
       catch (err) { setError(err instanceof Error ? err.message : 'Could not clear conversation.'); }
       finally { setBusy(false); }
-    }}>{inline ? 'Delete' : 'Clear conversation'}</button>
+    }}>Clear conversation</button>
     {error && <p className="error" role="alert">{error}</p>}
   </div>;
 }

@@ -85,12 +85,17 @@ export function formatDate(date: string) {
   return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(date + 'T12:00:00Z'));
 }
 
-export function formatTimestamp(timestamp?: string | null) {
-  if (!timestamp) return 'Date not recorded';
+export function parseTimestamp(timestamp?: string | null) {
+  if (!timestamp) return null;
   // SQLite may return UTC timestamps without an offset.
   const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(timestamp) ? timestamp + 'Z' : timestamp;
   const date = new Date(normalized);
-  if (Number.isNaN(date.getTime())) return 'Date not recorded';
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function formatTimestamp(timestamp?: string | null) {
+  const date = parseTimestamp(timestamp);
+  if (!date) return 'Date not recorded';
   return new Intl.DateTimeFormat(undefined, {
     year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
   }).format(date);

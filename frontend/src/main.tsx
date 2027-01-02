@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Icon } from './icons';
 import { ImageAttachment } from './ImageAttachment';
-import { ClearConversation, MessageControls, pinnedFirst } from './MessageControls';
+import { ClearConversation } from './MessageControls';
+import { ChatThread } from './ChatThread';
 import type { MessageMutation } from './MessageControls';
 import { formatDate, formatTimestamp, serviceLabel, services, statuses } from './data';
 import type { FileStatus, Message, PortalFile, Project, Service, Status } from './data';
@@ -229,9 +230,8 @@ function Messages({ projects, messages, id, send, mutate, sync, embedded = false
         setExpanded(!expanded); if (!expanded) void sync().catch(err => setError(err.message));
       }}>Project conversation <span>{expanded ? '−' : '+'}</span></button>
       {expanded && <>
-      {pinnedFirst(messages.filter(m => m.projectId === project.id && (m.text.toLowerCase().includes(query) || m.author.toLowerCase().includes(query)))).map(m => <div key={m.id} className={'bubble ' + (m.author === 'You' ? 'mine' : '')}>
-      <MessageControls message={m} canEdit={m.author === 'You'} mutate={mutate} timeLabel={formatTimestamp(m.time)} /><p>{m.text}</p>
-      {m.hasImage && <a href={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} target="_blank" rel="noreferrer"><img className="message-image" src={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} alt="Message attachment" /></a>}</div>)}
+      <ChatThread messages={messages.filter(m => m.projectId === project.id && (m.text.toLowerCase().includes(query) || m.author.toLowerCase().includes(query)))}
+        ownAuthor="You" mutate={mutate} attachment={m => <a href={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} target="_blank" rel="noreferrer"><img className="message-image" src={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} alt="Message attachment" /></a>} />
       <ClearConversation projectId={project.id} mutate={mutate} />
       <form onSubmit={async e => {
         e.preventDefault(); if (sending || (!draft.trim() && !image)) return;

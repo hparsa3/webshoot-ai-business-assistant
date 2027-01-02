@@ -10,7 +10,8 @@ import { TeamTeasers } from './TeamTeasers';
 import { ProjectAssistant } from './ProjectAssistant';
 import { encodeMessageImage } from './api';
 import { ImageAttachment } from './ImageAttachment';
-import { ClearConversation, MessageControls, pinnedFirst } from './MessageControls';
+import { ClearConversation } from './MessageControls';
+import { ChatThread } from './ChatThread';
 import type { MessageMutation } from './MessageControls';
 import { TeamDashboard } from './TeamDashboard';
 import { TeamCalendar } from './TeamCalendar';
@@ -40,13 +41,8 @@ function TeamStatus({ status }: { status: StaffProject['status'] }) {
 }
 
 function TeamConversation({ messages, keyValue, mutate }: { messages: Message[]; keyValue: string; mutate?: MessageMutation }) {
-  return <div className="team-conversation">{pinnedFirst(messages).map(m => <div className="activity" key={m.id}>
-    <div className="team-message-content">
-      {mutate ? <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} canDelete mutate={mutate}
-        authorLabel={m.author === 'You' ? 'Client' : m.author} timeLabel={activityDate(m.time)} /> : <strong>{m.author}</strong>}
-      <small>{m.text}</small>{m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}
-    </div>
-  </div>)}</div>;
+  return <ChatThread messages={messages} ownAuthor="Webshoot Inc." mutate={mutate}
+    attachment={m => <TeamMessageImage id={m.id} keyValue={keyValue} />} />;
 }
 
 function TeamMessageComposer({ onSend, draft, onDraftChange }: {
@@ -161,7 +157,6 @@ function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { work
       const unread = workspace.messages.filter(m => m.projectId === p.id && m.author === 'You' && !read.has(m.id)).length;
       const clientName = workspace.users.find(u => u.id === p.userId)?.name ?? 'Client';
       return <div key={p.id} className={'inbox-thread-row ' + (selected === p.id ? 'chosen' : '')}>
-        <ClearConversation projectId={p.id} mutate={mutate} inline label={'Delete conversation with ' + clientName + ' for ' + p.name} />
         <button aria-expanded={selected === p.id} className="inbox-thread" onClick={() => void open(p.id)}>
         <span><strong>{clientName}</strong><small>{p.name}</small></span>
         {!!unread && <span className="unread-count">{unread} new</span>}
@@ -169,11 +164,7 @@ function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { work
     })}</div>
     {project && <div className="inbox-detail"><h3>{project.name}</h3>
       {messages.some(m => m.author === 'You' && !read.has(m.id)) && <button className="button secondary compact" onClick={() => void open(project.id)}>Mark new messages as read</button>}
-      {pinnedFirst(messages).map(m => <div className="inbox-message" key={m.id}>
-        <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} canDelete mutate={mutate}
-          authorLabel={m.author === 'You' ? 'Client' : m.author} timeLabel={activityDate(m.time)} />
-        <p>{m.text}</p>{m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}
-      </div>)}
+      <TeamConversation messages={messages} keyValue={keyValue} mutate={mutate} />
       <ClearConversation projectId={project.id} mutate={mutate} />
       <TeamMessageComposer key={project.id} onSend={(text, image) => run(
         () => teamRequest(keyValue, '/projects/' + project.id + '/messages', 'POST', { text, image }), 'Message sent.')} />

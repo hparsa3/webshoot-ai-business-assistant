@@ -150,6 +150,28 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .message-controls .button { min-height: 30px; padding: 5px 10px; font-size: 12px; }
 .conversation .message-controls form, .message-controls form { padding: 0; border: 0; }
 .message-pinned { color: #855a13; font-weight: 700; }
+.chat-thread { display: flex; flex-direction: column; gap: 9px; max-height: 480px; min-height: 160px; overflow-y: auto; overscroll-behavior: contain; padding: 14px 12px; border: 1px solid var(--line); border-radius: 12px; background: #eeeae0; }
+.chat-day { display: flex; justify-content: center; margin: 6px 0; }
+.chat-day span { padding: 5px 11px; border-radius: 20px; background: #ded8ca; color: #61594b; font-size: 11px; font-weight: 700; }
+.chat-empty { margin: auto; color: var(--muted); font-size: 13px; text-align: center; }
+.chat-bubble { max-width: min(82%, 560px); padding: 11px 13px; border: 1px solid #ddd8cc; border-radius: 13px; box-shadow: 0 1px 2px #2425220d; overflow-wrap: anywhere; }
+.chat-other { align-self: flex-start; background: var(--white); border-bottom-left-radius: 4px; }
+.chat-own { align-self: flex-end; background: #e1ebd8; border-color: #cddcc3; border-bottom-right-radius: 4px; }
+.chat-bubble p { margin: 6px 0 2px; line-height: 1.5; white-space: pre-wrap; }
+.chat-bubble .message-heading { align-items: baseline; }
+.chat-bubble .message-heading strong { font-size: 13px; color: #51472f; }
+.chat-bubble .message-heading small { font-size: 11px; font-weight: 400; }
+.chat-bubble .message-menu summary { width: 28px; height: 25px; border-color: transparent; background: transparent; }
+.chat-bubble .message-menu summary:hover { background: #d9d5c9; }
+.chat-bubble .message-menu-items { text-align: left; }
+.chat-bubble .message-image, .chat-bubble img { max-width: min(100%, 320px); max-height: 260px; border-radius: 8px; }
+.team-inbox .inbox-detail .chat-thread { margin-top: 14px; }
+.inbox-thread-row { padding: 0; }
+.inbox-thread.chosen, .inbox-thread-row:has(.inbox-thread[aria-expanded="true"]) { background: #f0ece2; }
+@media (max-width: 520px) {
+  .chat-thread { padding: 9px 7px; }
+  .chat-bubble { max-width: 92%; padding: 9px 10px; }
+}
 .clear-conversation { margin: 18px 0 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .bubble { max-width: 80%; padding: 14px 16px; background: #f0ede4; border-radius: 10px; margin-bottom: 16px; }
 .bubble.mine { margin-left: auto; background: #e5eadf; }
