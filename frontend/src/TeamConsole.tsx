@@ -45,9 +45,11 @@ function TeamStatus({ status }: { status: StaffProject['status'] }) {
 
 function TeamConversation({ messages, keyValue, mutate }: { messages: Message[]; keyValue: string; mutate?: MessageMutation }) {
   return <div className="team-conversation">{pinnedFirst(messages).map(m => <div className="activity" key={m.id}>
-    <div><strong>{m.author}</strong><small>{m.text}</small>
-      {m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}<time>{m.time}</time>
-      {mutate && <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} canDelete mutate={mutate} />}</div>
+    <div className="team-message-content">
+      {mutate ? <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} canDelete mutate={mutate}
+        authorLabel={m.author === 'You' ? 'Client' : m.author} timeLabel={activityDate(m.time)} /> : <strong>{m.author}</strong>}
+      <small>{m.text}</small>{m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}
+    </div>
   </div>)}</div>;
 }
 
@@ -168,12 +170,12 @@ function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { work
     })}</div>
     {project && <div className="inbox-detail"><h3>{project.name}</h3>
       {messages.some(m => m.author === 'You' && !read.has(m.id)) && <button className="button secondary compact" onClick={() => void open(project.id)}>Mark new messages as read</button>}
-      <ClearConversation projectId={project.id} mutate={mutate} />
       {pinnedFirst(messages).map(m => <div className="inbox-message" key={m.id}>
-        <div><strong>{m.author === 'You' ? 'Client' : m.author}</strong><small>{activityDate(m.time)}</small></div>
+        <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} canDelete mutate={mutate}
+          authorLabel={m.author === 'You' ? 'Client' : m.author} timeLabel={activityDate(m.time)} />
         <p>{m.text}</p>{m.hasImage && <TeamMessageImage id={m.id} keyValue={keyValue} />}
-        <MessageControls message={m} canEdit={m.author === 'Webshoot Inc.'} canDelete mutate={mutate} />
       </div>)}
+      <ClearConversation projectId={project.id} mutate={mutate} />
       <TeamMessageComposer key={project.id} onSend={(text, image) => run(
         () => teamRequest(keyValue, '/projects/' + project.id + '/messages', 'POST', { text, image }), 'Message sent.')} />
     </div>}
@@ -388,8 +390,8 @@ function ClientProfile({ clientId, keyValue, onBack, onProject, onChanged }: {
           const mutate: MessageMutation = async (path, method, data) => {
             await teamRequest(keyValue, path, method, data); setRefresh(n => n + 1); onChanged();
           };
-          return <><ClearConversation projectId={activeProjectId} mutate={mutate} />
-            <TeamConversation messages={detail.messages.filter(m => m.projectId === activeProjectId)} keyValue={keyValue} mutate={mutate} /></>;
+          return <><TeamConversation messages={detail.messages.filter(m => m.projectId === activeProjectId)} keyValue={keyValue} mutate={mutate} />
+            <ClearConversation projectId={activeProjectId} mutate={mutate} /></>;
         })()}
         <TeamMessageComposer key={activeProjectId} onSend={async (text, image) => {
           await teamRequest(keyValue, '/projects/' + encodeURIComponent(activeProjectId) + '/messages', 'POST', { text, image });
@@ -567,8 +569,8 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
         const mutate: MessageMutation = async (path, method, data) => {
           if (!await run(() => teamRequest(keyValue, path, method, data), 'Conversation updated.')) throw new Error('Could not update conversation.');
         };
-        return <><ClearConversation projectId={project.id} mutate={mutate} />
-          <TeamConversation messages={messages.filter(m => m.projectId === project.id)} keyValue={keyValue} mutate={mutate} /></>;
+        return <><TeamConversation messages={messages.filter(m => m.projectId === project.id)} keyValue={keyValue} mutate={mutate} />
+          <ClearConversation projectId={project.id} mutate={mutate} /></>;
       })()}
       <TeamMessageComposer onSend={message} draft={messageDraft} onDraftChange={setMessageDraft} />
     </section>

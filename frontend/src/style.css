@@ -130,8 +130,11 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .conversation-row, .conversation-toggle { width: 100%; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
 .conversation-row { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; }
 .conversation-toggle { display: flex; justify-content: space-between; align-items: center; font-weight: 700; padding: 0 0 12px; }
-.message-controls { margin-top: 10px; display: grid; gap: 6px; }
+.message-controls { margin-top: 0; display: grid; gap: 6px; }
 .message-control-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.message-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.message-heading strong { font-size: 14px; }
+.team-message-content { width: 100%; min-width: 0; }
 .message-action-buttons { display: flex; align-items: flex-start; gap: 6px; margin-left: auto; }
 .message-delete { min-height: 28px; padding: 4px 9px; border: 1px solid #d9a5a0; border-radius: 7px; background: var(--white); color: #a32c29; font-size: 12px; font-weight: 600; }
 .message-delete:hover { background: #faeae7; }
@@ -147,7 +150,7 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .message-controls .button { min-height: 30px; padding: 5px 10px; font-size: 12px; }
 .conversation .message-controls form, .message-controls form { padding: 0; border: 0; }
 .message-pinned { color: #855a13; font-weight: 700; }
-.clear-conversation { margin-bottom: 12px; }
+.clear-conversation { margin: 18px 0 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .bubble { max-width: 80%; padding: 14px 16px; background: #f0ede4; border-radius: 10px; margin-bottom: 16px; }
 .bubble.mine { margin-left: auto; background: #e5eadf; }
 .bubble p { line-height: 1.55; margin: 5px 0; }
@@ -305,7 +308,7 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .inbox-alert button { border: 0; background: none; text-decoration: underline; color: inherit; }
 .inbox-threads { display: grid; gap: 6px; }
 .inbox-thread { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; padding: 12px; background: transparent; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); }
-.inbox-thread span:first-child, .inbox-message > div { display: grid; gap: 3px; }
+.inbox-thread span:first-child { display: grid; gap: 3px; }
 .inbox-thread.chosen { background: #f0ece2; }
 .inbox-detail { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; max-width: 780px; }
 .inbox-message { padding: 14px 0; border-bottom: 1px solid var(--line); margin-bottom: 12px; overflow-wrap: anywhere; }

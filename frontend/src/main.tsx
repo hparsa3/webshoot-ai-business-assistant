@@ -229,10 +229,10 @@ function Messages({ projects, messages, id, send, mutate, sync, embedded = false
         setExpanded(!expanded); if (!expanded) void sync().catch(err => setError(err.message));
       }}>Project conversation <span>{expanded ? '−' : '+'}</span></button>
       {expanded && <>
+      {pinnedFirst(messages.filter(m => m.projectId === project.id && (m.text.toLowerCase().includes(query) || m.author.toLowerCase().includes(query)))).map(m => <div key={m.id} className={'bubble ' + (m.author === 'You' ? 'mine' : '')}>
+      <MessageControls message={m} canEdit={m.author === 'You'} mutate={mutate} timeLabel={m.time} /><p>{m.text}</p>
+      {m.hasImage && <a href={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} target="_blank" rel="noreferrer"><img className="message-image" src={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} alt="Message attachment" /></a>}</div>)}
       <ClearConversation projectId={project.id} mutate={mutate} />
-      {pinnedFirst(messages.filter(m => m.projectId === project.id && (m.text.toLowerCase().includes(query) || m.author.toLowerCase().includes(query)))).map(m => <div key={m.id} className={'bubble ' + (m.author === 'You' ? 'mine' : '')}><strong>{m.author}</strong><p>{m.text}</p>
-      {m.hasImage && <a href={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} target="_blank" rel="noreferrer"><img className="message-image" src={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} alt="Message attachment" /></a>}<small>{m.time}</small>
-      <MessageControls message={m} canEdit={m.author === 'You'} mutate={mutate} /></div>)}
       <form onSubmit={async e => {
         e.preventDefault(); if (sending || (!draft.trim() && !image)) return;
         setSending(true); setError('');

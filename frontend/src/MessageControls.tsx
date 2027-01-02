@@ -7,8 +7,8 @@ export function pinnedFirst(messages: Message[]) {
   return [...messages].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
 }
 
-export function MessageControls({ message, canEdit, canDelete = canEdit, mutate }: {
-  message: Message; canEdit: boolean; canDelete?: boolean; mutate: MessageMutation;
+export function MessageControls({ message, canEdit, canDelete = canEdit, mutate, authorLabel, timeLabel }: {
+  message: Message; canEdit: boolean; canDelete?: boolean; mutate: MessageMutation; authorLabel?: string; timeLabel?: string;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -32,7 +32,9 @@ export function MessageControls({ message, canEdit, canDelete = canEdit, mutate 
   }
   return <div className="message-controls">
     <div className="message-control-bar">
-      <span>{message.pinned && <small className="message-pinned">Pinned</small>} {message.editedAt && <small>Edited</small>}</span>
+      <span className="message-heading"><strong>{authorLabel ?? message.author}</strong>
+        {timeLabel && <small>{timeLabel}</small>}
+        {message.pinned && <small className="message-pinned">Pinned</small>} {message.editedAt && <small>Edited</small>}</span>
       <div className="message-action-buttons">
       {!editing && canDelete && <button type="button" className="message-delete" disabled={busy} onClick={() => void remove()}>Delete</button>}
       {!editing && <details ref={menu} className="message-menu" onKeyDown={e => { if (e.key === 'Escape') closeMenu(); }}
