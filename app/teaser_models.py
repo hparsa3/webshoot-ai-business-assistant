@@ -43,3 +43,14 @@ class TeaserDriveSource(Base):
     file_id: Mapped[str] = mapped_column(String(200))
     resource_key: Mapped[str | None] = mapped_column(String(200))
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class PaymentConfirmation(Base):
+    __tablename__ = "payment_confirmations"
+    # No cascading foreign keys. Deleting a teaser preserves the financial total.
+    review_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    service: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)

@@ -18,6 +18,7 @@ from .mail import send_mail
 from .media_chunks import CHUNK_SIZE, add_chunk, has_chunks, read_chunks
 from .portal_api import current_user, mutation_guard, utc_timestamp
 from .project_status import change_project_status
+from .payment_reporting import record_payment
 from .portal_models import (MessageImage, MessageRead, TeamMessageRead, MessageMetadata, MessageEmailJob, PortalAttachment, PortalMessage, PortalProject, PortalUpdate, PortalUser, ProjectBooking)
 from .booking import lock_booking_schedule
 from .teaser_media import preview_lock, wake_previews
@@ -328,6 +329,7 @@ def confirm_payment(review_id: str, request: Request, db: Session = Depends(get_
     r.status, r.paid_at = "paid", datetime.now(timezone.utc)
     project = db.get(PortalProject, r.project_id)
     if project:
+        record_payment(db, r, project)
         change_project_status(project, "Completed", db)
     db.add(PortalUpdate(project_id=r.project_id, title="Payment confirmed", detail=r.title + " is ready to download."))
     return issue_link(r, request, db)

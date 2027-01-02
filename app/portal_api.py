@@ -27,6 +27,7 @@ from .portal_security import hash_password, token_hash, verify_password
 from .project_status import change_project_status
 from .calendar_export import calendar_document
 from .reporting import make_report, record_created, record_event
+from .payment_reporting import payment_report
 
 router = APIRouter(prefix="/portal-api", tags=["client portal"])
 staff = APIRouter(prefix="/portal-admin", tags=["portal staff"])
@@ -504,6 +505,12 @@ def create_user(data: UserCreate, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(409, "Account already exists") from exc
     return user_data(user)
+
+
+@staff.get("/reports/payments")
+def team_payment_report(period: Literal["day", "week", "month", "year"] = "month", anchor: date | None = None,
+                        db: Session = Depends(get_db)):
+    return payment_report(db, period, anchor)
 
 
 @staff.get("/reports")
