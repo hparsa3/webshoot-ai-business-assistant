@@ -183,6 +183,7 @@ def create_purchase(data: PurchaseInput, db: Session = Depends(get_db)):
 @router.put("/purchases/{purchase_id}")
 @router.put("/entries/{purchase_id}")
 def update_purchase(purchase_id: str, data: PurchaseInput, db: Session = Depends(get_db)):
+    ensure_not_reconciled(db, purchase_id)
     purchase = find_purchase(db, purchase_id)
     audit_entry(db, purchase, "before_update")
     for key, value in data.model_dump().items():
@@ -196,11 +197,20 @@ def update_purchase(purchase_id: str, data: PurchaseInput, db: Session = Depends
 @router.delete("/purchases/{purchase_id}")
 @router.delete("/entries/{purchase_id}")
 def delete_purchase(purchase_id: str, db: Session = Depends(get_db)):
+    ensure_not_reconciled(db, purchase_id)
     purchase = find_purchase(db, purchase_id)
     purchase.deleted_at = utc_now()
     audit_entry(db, purchase, "voided")
     db.commit()
     return {"deleted": True}
+
+
+def ensure_not_reconciled(db, purchase_id):
+    from .bank_models import BankTransaction
+    db.scalar(select(CompanyPurchase.id).where(CompanyPurchase.id == purchase_id).with_for_update())
+    linked = db.scalar(select(BankTransaction.id).where(BankTransaction.ledger_id == purchase_id))
+    if linked:
+        raise HTTPException(409, "Unmatch the bank transaction before editing or voiding this entry.")
 
 
 @router.get("/report")

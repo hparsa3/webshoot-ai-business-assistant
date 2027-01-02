@@ -36,6 +36,7 @@ from .payment_reporting import backfill_payments
 from .inventory_api import router as inventory_router, ensure_ledger_columns
 from .export_api import router as export_router
 from .quebec_ledger import router as ledger_router
+from .bank_reconciliation import router as bank_router
 
 
 logger = logging.getLogger(__name__)
@@ -168,6 +169,7 @@ app.include_router(client_management_staff, dependencies=[Depends(require_admin_
 app.include_router(inventory_router, dependencies=[Depends(require_admin_key)])
 app.include_router(export_router, dependencies=[Depends(require_admin_key)])
 app.include_router(ledger_router, dependencies=[Depends(require_admin_key)])
+app.include_router(bank_router, dependencies=[Depends(require_admin_key)])
 
 
 @app.get("/booking-config", tags=["booking"])
