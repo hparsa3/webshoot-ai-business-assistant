@@ -82,6 +82,27 @@ nav a.active { color: #f5db9f; background: #343025; box-shadow: inset 3px 0 var(
 .green { background: #e3efe6; color: #316b4e; }
 .amber { background: #f7ead0; color: #855a13; }
 .blue { background: #e3ebf4; color: #365d85; }
+.red { background: #f8e2df; color: #a32c29; }
+.report-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; }
+.report-toolbar .field { margin: 0; }
+.report-toolbar .actions { margin: 0; }
+.report-range { margin: 16px 0; }
+.report-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 8px; }
+.report-metrics button { display: grid; gap: 7px; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--white); }
+.report-metrics button.chosen { border-color: #a47a2c; background: #f5eddb; }
+.report-metrics span { font-size: 12px; color: var(--muted); }
+.report-metrics strong { font-size: 25px; }
+.report-chart { margin: 20px 0; padding: 16px; border: 1px solid var(--line); border-radius: 9px; }
+.report-chart .field { max-width: 280px; }
+.report-bars { display: flex; align-items: stretch; gap: 5px; overflow-x: auto; padding: 6px 0; }
+.report-bar-column { display: grid; grid-template-rows: 18px 130px 32px; gap: 4px; flex: 1 0 46px; text-align: center; font-size: 11px; }
+.report-bar-track { display: flex; align-items: flex-end; background: #efebe1; border-radius: 4px; overflow: hidden; }
+.report-bar-track i { display: block; width: 100%; background: #8c733e; border-radius: 4px 4px 0 0; }
+.report-bar-column small { overflow-wrap: anywhere; font-size: 10px; }
+.report-table-wrap { overflow-x: auto; margin-top: 10px; }
+.report-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.report-table th, .report-table td { padding: 9px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap; }
+.report-table th:first-child { text-align: left; }
 .status-key { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
 .key-title { color: var(--muted); font-size: 10px; margin-right: 3px; }
 .dashboard-bottom, .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 30px; }

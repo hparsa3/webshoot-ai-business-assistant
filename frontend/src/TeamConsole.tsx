@@ -16,9 +16,14 @@ import { ChatSearch } from './ChatSearch';
 import type { MessageMutation } from './MessageControls';
 import { TeamDashboard } from './TeamDashboard';
 import { TeamCalendar } from './TeamCalendar';
+import { TeamReports } from './TeamReports';
 
 type Action = (operation: () => Promise<unknown>, message: string) => Promise<boolean>;
 const value = (data: FormData, key: string) => String(data.get(key) ?? '').trim();
+function confirmCancellation(status: string, project: StaffProject) {
+  return status !== 'Cancelled' || project.status === 'Cancelled' || window.confirm(
+    'Cancel this project? The client will see the status' + (project.booking ? ' and the reserved time will be released.' : '.'));
+}
 
 function loginDateKey(timestamp: string | null) {
   if (!timestamp) return '';
@@ -36,7 +41,7 @@ function activityDate(timestamp: string | null) {
 }
 
 function TeamStatus({ status }: { status: StaffProject['status'] }) {
-  const tone = status === 'In progress' || status === 'Completed' ? 'green'
+  const tone = status === 'Cancelled' ? 'red' : status === 'In progress' || status === 'Completed' ? 'green'
     : status === 'Awaiting feedback' ? 'amber' : 'blue';
   return <span className={'badge team-status-badge ' + tone}><span className="dot" />{status}</span>;
 }
@@ -226,6 +231,7 @@ function StatusEditor({ project, keyValue, onSaved, onCancel }: {
   const [error, setError] = useState('');
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError('');
+    if (!confirmCancellation(status, project)) { setBusy(false); return; }
     try {
       const path = '/projects/' + encodeURIComponent(project.id);
       try {
@@ -275,6 +281,7 @@ function ProjectEditor({ project, keyValue, onSaved, onCancel }: {
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
+    if (!confirmCancellation(value(data, 'status'), project)) return;
     setBusy(true); setError('');
     try {
       await teamRequest(keyValue, '/projects/' + encodeURIComponent(project.id), 'PATCH', {
@@ -347,7 +354,7 @@ function ConvertInquiry({ clientId, inquiry, keyValue, onCancel, onCreated }: {
   return <form className="panel team-form conversion-form" onSubmit={submit}>
     <h3>Review project details</h3><p className="muted">The client and service come from this inquiry.</p>
     <label className="field">Project name<input name="name" maxLength={150} defaultValue={serviceLabel(inquiry.service as Service) + ' project'} required /></label>
-    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.filter(s => s !== 'Confirmed').map(s => <option key={s}>{s}</option>)}</select></label>
+    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.filter(s => s !== 'Confirmed' && s !== 'Cancelled').map(s => <option key={s}>{s}</option>)}</select></label>
     <label className="field">Target date<input name="target" type="date" defaultValue={inquiry.eventDate ?? ''} required /></label>
     <label className="field">Next milestone<input name="milestone" maxLength={200} defaultValue="Project briefing" required /></label>
     {error && <p className="error" role="alert">{error}</p>}
@@ -501,7 +508,7 @@ function CreateProject({ keyValue, workspace, run }: { keyValue: string; workspa
     <label className="field">Client<select name="client" required defaultValue=""><option value="" disabled>Select client</option>{workspace.users.map(u => <option key={u.id} value={u.id}>{u.name} · {u.email}</option>)}</select></label>
     <label className="field">Project name<input name="name" maxLength={150} required /></label>
     <label className="field">Service<select name="service">{services.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
-    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.filter(s => s !== 'Confirmed').map(s => <option key={s}>{s}</option>)}</select></label>
+    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.filter(s => s !== 'Confirmed' && s !== 'Cancelled').map(s => <option key={s}>{s}</option>)}</select></label>
     <label className="field">Target date<input name="target" type="date" required /></label>
     <label className="field">Next milestone<input name="milestone" maxLength={200} required /></label>
     <button className="button primary" disabled={!workspace.users.length}>Create project</button>
@@ -532,6 +539,7 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
   }, [project.id, keyValue]);
   async function edit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const data = new FormData(e.currentTarget);
+    if (!confirmCancellation(value(data, 'status'), project)) return;
     await run(() => teamRequest(keyValue, '/projects/' + project.id, 'PATCH', {
       name: value(data, 'name'), service: value(data, 'service'),
       status: value(data, 'status'), target: value(data, 'target'), milestone: value(data, 'milestone'),
@@ -609,7 +617,7 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
 export function TeamConsole({ clientId, showMessages = false }: { clientId?: string; showMessages?: boolean }) {
   const [keyValue, setKeyValue] = useState('');
   const [workspace, setWorkspace] = useState<TeamWorkspace | null>(null);
-  const [section, setSection] = useState<'overview' | 'projects' | 'calendar' | 'clients' | 'messages' | 'client' | 'create'>(showMessages ? 'messages' : 'overview');
+  const [section, setSection] = useState<'overview' | 'projects' | 'calendar' | 'reports' | 'clients' | 'messages' | 'client' | 'create'>(showMessages ? 'messages' : 'overview');
   useEffect(() => { if (showMessages) setSection('messages'); }, [showMessages]);
   const [inboxProject, setInboxProject] = useState('');
   const [statusFilter, setStatusFilter] = useState<Status | ''>('');
@@ -697,10 +705,11 @@ export function TeamConsole({ clientId, showMessages = false }: { clientId?: str
         onBack={() => setSection('clients')} onProject={id => { setSelected(id); setSection('projects'); window.location.hash = '/team'; }}
         onChanged={() => { void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} /> : <>
       <div className="page-heading"><div><p className="eyebrow">Webshoot Inc.</p><h1>Team workspace</h1><p className="subtitle">Manage client accounts and projects.</p></div><span className={'live-status ' + (connected ? 'live' : 'reconnecting')} role="status">{connected ? 'Auto-refresh on' : 'Refresh interrupted'}</span></div>
-      <div className="filters">{(['overview', 'projects', 'calendar', 'clients', 'messages', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setInboxProject(''); setStatusFilter(''); setNotice(''); setError(''); setChangingStatus(''); setEditingProject(''); setEditingClient(''); }}>{['Overview', 'Projects', 'Calendar', 'Clients', 'Messages', 'Create client', 'Create project'][i]} {s === 'messages' && unreadCount > 0 && <span className="unread-count">{unreadCount}</span>}</button>)}</div>
+      <div className="filters">{(['overview', 'projects', 'calendar', 'reports', 'clients', 'messages', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setInboxProject(''); setStatusFilter(''); setNotice(''); setError(''); setChangingStatus(''); setEditingProject(''); setEditingClient(''); }}>{['Overview', 'Projects', 'Calendar', 'Reports', 'Clients', 'Messages', 'Create client', 'Create project'][i]} {s === 'messages' && unreadCount > 0 && <span className="unread-count">{unreadCount}</span>}</button>)}</div>
       {unreadCount > 0 && section !== 'messages' && <div className="inbox-alert" role="status">You have {unreadCount} new {unreadCount === 1 ? 'message' : 'messages'}. <button className="text-link" onClick={() => { setInboxProject(''); setSection('messages'); }}>Open messages →</button></div>}
       {busy && <p role="status">Saving…</p>}{notice && <p className="success-text" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
       {section === 'client' && <CreateClient keyValue={keyValue} run={run} />}
+      {section === 'reports' && <TeamReports keyValue={keyValue} />}
       {section === 'calendar' && <TeamCalendar workspace={workspace} keyValue={keyValue} onProject={id => {
         setStatusFilter(''); setProjectSearch(''); setProjectDate(''); setProjectYear(''); setSelected(id); setSection('projects');
       }} />}

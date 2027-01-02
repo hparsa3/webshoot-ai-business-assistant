@@ -50,6 +50,17 @@ class ProjectBooking(Base):
     confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
+class ProjectReportEvent(Base):
+    __tablename__ = "project_report_events"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    # Keep aggregate history after a project is deleted, without retaining client details.
+    project_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
+    service: Mapped[str] = mapped_column(String(32), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False,
+                                                 default=lambda: datetime.now(timezone.utc))
+
+
 class PortalUpdate(Base):
     __tablename__ = "portal_updates"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

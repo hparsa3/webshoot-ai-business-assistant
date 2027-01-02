@@ -26,7 +26,7 @@ export function TeamDashboard({ workspace, onStatus, onProject, onMessages }: {
   }, []);
   const read = new Set(workspace.teamReadMessageIds);
   const unread = workspace.messages.filter(m => m.author === 'You' && !read.has(m.id));
-  const active = workspace.projects.filter(p => p.status !== 'Completed');
+  const active = workspace.projects.filter(p => p.status !== 'Completed' && p.status !== 'Cancelled');
   const upcoming = workspace.projects.filter(p => p.booking &&
     (p.booking.date + 'T' + p.booking.time).slice(0, 16) >= localClock(now, p.booking.timeZone))
     .sort((a, b) => (a.booking!.date + a.booking!.time).localeCompare(b.booking!.date + b.booking!.time));

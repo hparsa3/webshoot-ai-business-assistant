@@ -31,6 +31,7 @@ from .message_notifications import notification_loop
 from .account_api import router as account_router, staff as account_staff
 from .project_assistant import staff as assistant_staff
 from .client_management import staff as client_management_staff
+from .reporting import backfill_report_history
 
 
 logger = logging.getLogger(__name__)
@@ -127,6 +128,9 @@ async def lifespan(_: FastAPI):
         ensure_portal_inquiry_link(connection)
         ensure_teaser_size_columns(connection)
         reconcile_paid_projects(connection)
+        with Session(bind=connection) as session:
+            backfill_report_history(session)
+            session.commit()
         columns = {column["name"] for column in inspect(connection).get_columns("inquiries")}
         for name, sql_type in (("draft_reply", "TEXT"), ("booking_date", "DATE"), ("booking_time", "TIME")):
             if name not in columns:

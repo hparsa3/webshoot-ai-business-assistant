@@ -32,7 +32,7 @@ function BrandMark() {
 }
 function currentPath() { return window.location.hash.replace(/^#\/?/, '') || 'overview'; }
 function Badge({ status }: { status: Status | FileStatus }) {
-  const tone = status === 'In progress' || status === 'Ready' || status === 'Completed' ? 'green' : status === 'Awaiting feedback' || status === 'In review' ? 'amber' : 'blue';
+  const tone = status === 'Cancelled' ? 'red' : status === 'In progress' || status === 'Ready' || status === 'Completed' ? 'green' : status === 'Awaiting feedback' || status === 'In review' ? 'amber' : 'blue';
   return <span className={'badge ' + tone}><span className="dot" />{status}</span>;
 }
 function StatusKey({ files = false }: { files?: boolean }) {
@@ -55,7 +55,7 @@ function Overview({ projects, files, messages, user }: { projects: Project[]; fi
   return <>
     <Heading eyebrow="Client workspace" title={'Welcome, ' + user.name.split(' ')[0]} subtitle="Here’s what’s happening across your projects." action={<LinkButton to="request" icon="plus">Start a Project</LinkButton>} />
     <div className="summary-strip">
-      <div><span>Active projects</span><strong>{projects.filter(p => p.status !== 'Completed').length.toString().padStart(2, '0')}</strong></div>
+      <div><span>Active projects</span><strong>{projects.filter(p => p.status !== 'Completed' && p.status !== 'Cancelled').length.toString().padStart(2, '0')}</strong></div>
       <div><span>Awaiting feedback</span><strong>{projects.filter(p => p.status === 'Awaiting feedback').length.toString().padStart(2, '0')}</strong></div>
       <div><span>Shared files</span><strong>{files.length.toString().padStart(2, '0')}</strong></div>
     </div>

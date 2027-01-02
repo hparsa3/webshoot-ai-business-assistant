@@ -26,6 +26,7 @@ from .booking import booking_start, booking_zone_name, booking_data, lock_bookin
 from .portal_security import hash_password, token_hash, verify_password
 from .project_status import change_project_status
 from .calendar_export import calendar_document
+from .reporting import make_report, record_created, record_event
 
 router = APIRouter(prefix="/portal-api", tags=["client portal"])
 staff = APIRouter(prefix="/portal-admin", tags=["portal staff"])
@@ -43,7 +44,7 @@ FILE_BODY = {"requestBody": {"required": True, "content": {
     "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
 }}}
 Service = Literal["photography", "videography", "both", "website_design", "music_production", "music_video"]
-Status = Literal["In progress", "Awaiting feedback", "Planning", "Completed", "Confirmed"]
+Status = Literal["In progress", "Awaiting feedback", "Planning", "Completed", "Confirmed", "Cancelled"]
 _attempts: OrderedDict[str, tuple[int, float]] = OrderedDict()
 _lock = Lock()
 _dummy_hash = hash_password(secrets.token_urlsafe(32))
@@ -505,6 +506,12 @@ def create_user(data: UserCreate, db: Session = Depends(get_db)):
     return user_data(user)
 
 
+@staff.get("/reports")
+def team_report(period: Literal["day", "week", "month", "year"] = "month", anchor: date | None = None,
+                db: Session = Depends(get_db)):
+    return make_report(db, period, anchor)
+
+
 @staff.get("/calendar.ics")
 def export_booking_calendar(month: date | None = None, db: Session = Depends(get_db)):
     if month and month.day != 1:
@@ -690,6 +697,8 @@ def staff_client_detail(client_id: str, db: Session = Depends(get_db)):
 
 @staff.post("/clients/{client_id}/inquiries/{inquiry_id}/project", status_code=201)
 def convert_inquiry(client_id: str, inquiry_id: str, data: InquiryProjectCreate, db: Session = Depends(get_db)):
+    if data.status == "Cancelled":
+        raise HTTPException(422, "Create the project before cancelling it.")
     if data.status == "Confirmed":
         raise HTTPException(422, "Approve and reserve a date in the project workspace first.")
     user = db.get(PortalUser, client_id)
@@ -700,6 +709,7 @@ def convert_inquiry(client_id: str, inquiry_id: str, data: InquiryProjectCreate,
         raise HTTPException(409, "This inquiry already has a project")
     project = PortalProject(user_id=user.id, inquiry_id=inquiry.id, service=inquiry.service_type, **data.model_dump())
     db.add(project)
+    record_created(db, project)
     try:
         db.commit()
     except IntegrityError as exc:
@@ -710,18 +720,23 @@ def convert_inquiry(client_id: str, inquiry_id: str, data: InquiryProjectCreate,
 
 @staff.post("/projects", status_code=201)
 def create_project(data: ProjectCreate, db: Session = Depends(get_db)):
+    if data.status == "Cancelled":
+        raise HTTPException(422, "Create the project before cancelling it.")
     if data.status == "Confirmed":
         raise HTTPException(422, "Approve and reserve a date in the project workspace first.")
     if not db.get(PortalUser, data.user_id):
         raise HTTPException(404, "Client not found")
     project = PortalProject(**data.model_dump())
     db.add(project)
+    record_created(db, project)
     db.commit()
     return project_data(project, db)
 
 
 @staff.patch("/projects/{project_id}")
 def edit_project(project_id: str, data: ProjectEdit, db: Session = Depends(get_db)):
+    if data.status == "Cancelled":
+        lock_booking_schedule(db)
     project = db.get(PortalProject, project_id)
     if not project:
         raise HTTPException(404, "Project not found")
@@ -729,9 +744,9 @@ def edit_project(project_id: str, data: ProjectEdit, db: Session = Depends(get_d
         raise HTTPException(422, "Approve and reserve a date in the project workspace first.")
     if data.name is not None and not data.name.strip():
         raise HTTPException(422, "Enter a project name.")
-    change_project_status(project, data.status, db)
     for key, value in data.model_dump(exclude_none=True, exclude={"status"}).items():
         setattr(project, key, value.strip() if key == "name" else value)
+    change_project_status(project, data.status, db)
     db.commit()
     return project_data(project, db)
 
@@ -742,6 +757,8 @@ class ProjectStatusChange(BaseModel):
 
 @staff.patch("/projects/{project_id}/status")
 def set_project_status(project_id: str, data: ProjectStatusChange, db: Session = Depends(get_db)):
+    if data.status == "Cancelled":
+        lock_booking_schedule(db)
     project = db.scalar(select(PortalProject).where(PortalProject.id == project_id).with_for_update())
     if not project:
         raise HTTPException(404, "Project not found.")
@@ -781,6 +798,7 @@ def release_booking(project_id: str, db: Session = Depends(get_db)):
     if not project or not booking:
         raise HTTPException(404, "Reservation not found")
     db.delete(booking)
+    record_event(db, project, "booking_released")
     if project.status == "Confirmed":
         change_project_status(project, "Planning", db)
     db.commit()
