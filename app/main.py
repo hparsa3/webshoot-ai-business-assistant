@@ -33,6 +33,7 @@ from .project_assistant import staff as assistant_staff
 from .client_management import staff as client_management_staff
 from .reporting import backfill_report_history
 from .payment_reporting import backfill_payments
+from .inventory_api import router as inventory_router
 
 
 logger = logging.getLogger(__name__)
@@ -161,6 +162,7 @@ app.include_router(account_router)
 app.include_router(account_staff, dependencies=[Depends(require_admin_key)])
 app.include_router(assistant_staff, dependencies=[Depends(require_admin_key)])
 app.include_router(client_management_staff, dependencies=[Depends(require_admin_key)])
+app.include_router(inventory_router, dependencies=[Depends(require_admin_key)])
 
 
 @app.get("/booking-config", tags=["booking"])
