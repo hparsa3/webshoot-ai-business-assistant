@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { services, statuses, formatDate, serviceLabel } from './data';
-import type { Service } from './data';
+import type { Service, Status } from './data';
 import type { Message, PortalFile } from './data';
 import { teamDownload, teamRequest } from './team-api';
 import type { ClientDetail, StaffProject, TeamWorkspace } from './team-api';
@@ -12,6 +12,7 @@ import { encodeMessageImage } from './api';
 import { ImageAttachment } from './ImageAttachment';
 import { ClearConversation, MessageControls, pinnedFirst } from './MessageControls';
 import type { MessageMutation } from './MessageControls';
+import { TeamDashboard } from './TeamDashboard';
 
 type Action = (operation: () => Promise<unknown>, message: string) => Promise<boolean>;
 const value = (data: FormData, key: string) => String(data.get(key) ?? '').trim();
@@ -126,9 +127,10 @@ function ClientTableRow({ client, projects, busy, onProject, onEditProject, onSt
   </tr>;
 }
 
-function TeamInbox({ workspace, keyValue, run, refresh }: { workspace: TeamWorkspace; keyValue: string; run: Action; refresh: () => Promise<void> }) {
+function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { workspace: TeamWorkspace; keyValue: string; run: Action; refresh: () => Promise<void>; initialProject: string }) {
   const [selected, setSelected] = useState('');
   const [search, setSearch] = useState('');
+  const openedInitial = useRef('');
   const read = new Set(workspace.teamReadMessageIds);
   const project = workspace.projects.find(p => p.id === selected);
   const threads = workspace.projects.filter(p => workspace.messages.some(m => m.projectId === p.id))
@@ -148,6 +150,11 @@ function TeamInbox({ workspace, keyValue, run, refresh }: { workspace: TeamWorks
     const unread = workspace.messages.filter(m => m.projectId === id && m.author === 'You' && !read.has(m.id));
     if (unread.length) await run(() => Promise.all(unread.map(m => teamRequest(keyValue, '/messages/' + m.id + '/read', 'POST'))), 'Conversation marked as read.');
   }
+  useEffect(() => {
+    if (initialProject && openedInitial.current !== initialProject) {
+      openedInitial.current = initialProject; void open(initialProject);
+    }
+  }, [initialProject]);
   return <section className="panel team-inbox"><h2>Messages</h2>
     <label className="field">Search conversations<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Client or project" /></label>
     {!threads.length && <p className="muted">No matching conversations.</p>}
@@ -575,8 +582,10 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
 export function TeamConsole({ clientId, showMessages = false }: { clientId?: string; showMessages?: boolean }) {
   const [keyValue, setKeyValue] = useState('');
   const [workspace, setWorkspace] = useState<TeamWorkspace | null>(null);
-  const [section, setSection] = useState<'projects' | 'clients' | 'messages' | 'client' | 'create'>(showMessages ? 'messages' : 'projects');
+  const [section, setSection] = useState<'overview' | 'projects' | 'clients' | 'messages' | 'client' | 'create'>(showMessages ? 'messages' : 'overview');
   useEffect(() => { if (showMessages) setSection('messages'); }, [showMessages]);
+  const [inboxProject, setInboxProject] = useState('');
+  const [statusFilter, setStatusFilter] = useState<Status | ''>('');
   const [clientSearch, setClientSearch] = useState('');
   const [editingClient, setEditingClient] = useState('');
   const [editingProject, setEditingProject] = useState('');
@@ -641,7 +650,7 @@ export function TeamConsole({ clientId, showMessages = false }: { clientId?: str
     const client = workspace.users.find(u => u.id === p.userId);
     const text = [p.name, client?.name, client?.email].join(' ').toLowerCase();
     const day = projectDay(p);
-    return text.includes(projectSearch.trim().toLowerCase()) && (!projectDate || day === projectDate)
+    return (!statusFilter || p.status === statusFilter) && text.includes(projectSearch.trim().toLowerCase()) && (!projectDate || day === projectDate)
       && (!projectYear || day.startsWith(projectYear + '-'));
   });
   async function removeProject(id: string, name: string) {
@@ -655,17 +664,21 @@ export function TeamConsole({ clientId, showMessages = false }: { clientId?: str
     if (ok) { setEditingClient(''); if (workspace?.projects.some(p => p.id === selected && p.userId === id)) setSelected(''); }
   }
   return <div className="team-shell">
-    <header className="team-header"><TeamBrand /><div className="actions"><a href="#/overview" className="button secondary">Client portal</a><button className="button secondary" onClick={() => { setKeyValue(''); setWorkspace(null); setSelected(''); setSection('projects'); setNotice(''); setError(''); }}>Sign out</button></div></header>
+    <header className="team-header"><TeamBrand /><div className="actions"><a href="#/overview" className="button secondary">Client portal</a><button className="button secondary" onClick={() => { setKeyValue(''); setWorkspace(null); setSelected(''); setSection('overview'); setInboxProject(''); setStatusFilter(''); setNotice(''); setError(''); }}>Sign out</button></div></header>
     <main className="content">
       {clientId ? <ClientProfile clientId={clientId} keyValue={keyValue}
         onBack={() => setSection('clients')} onProject={id => { setSelected(id); setSection('projects'); window.location.hash = '/team'; }}
         onChanged={() => { void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} /> : <>
       <div className="page-heading"><div><p className="eyebrow">Webshoot Inc.</p><h1>Team workspace</h1><p className="subtitle">Manage client accounts and projects.</p></div><span className={'live-status ' + (connected ? 'live' : 'reconnecting')} role="status">{connected ? 'Auto-refresh on' : 'Refresh interrupted'}</span></div>
-      <div className="filters">{(['projects', 'clients', 'messages', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setNotice(''); setError(''); setChangingStatus(''); setEditingProject(''); setEditingClient(''); }}>{['Projects', 'Clients', 'Messages', 'Create client', 'Create project'][i]} {s === 'messages' && unreadCount > 0 && <span className="unread-count">{unreadCount}</span>}</button>)}</div>
-      {unreadCount > 0 && section !== 'messages' && <div className="inbox-alert" role="status">You have {unreadCount} new {unreadCount === 1 ? 'message' : 'messages'}. <button className="text-link" onClick={() => setSection('messages')}>Open messages →</button></div>}
+      <div className="filters">{(['overview', 'projects', 'clients', 'messages', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setInboxProject(''); setStatusFilter(''); setNotice(''); setError(''); setChangingStatus(''); setEditingProject(''); setEditingClient(''); }}>{['Overview', 'Projects', 'Clients', 'Messages', 'Create client', 'Create project'][i]} {s === 'messages' && unreadCount > 0 && <span className="unread-count">{unreadCount}</span>}</button>)}</div>
+      {unreadCount > 0 && section !== 'messages' && <div className="inbox-alert" role="status">You have {unreadCount} new {unreadCount === 1 ? 'message' : 'messages'}. <button className="text-link" onClick={() => { setInboxProject(''); setSection('messages'); }}>Open messages →</button></div>}
       {busy && <p role="status">Saving…</p>}{notice && <p className="success-text" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
       {section === 'client' && <CreateClient keyValue={keyValue} run={run} />}
-      {section === 'messages' && <TeamInbox workspace={workspace} keyValue={keyValue} run={run} refresh={refreshMessages} />}
+      {section === 'overview' && <TeamDashboard workspace={workspace}
+        onStatus={status => { setStatusFilter(status); setProjectSearch(''); setProjectDate(''); setProjectYear(''); setSelected(''); setSection('projects'); }}
+        onProject={id => { setStatusFilter(''); setProjectSearch(''); setProjectDate(''); setProjectYear(''); setSelected(id); setSection('projects'); }}
+        onMessages={id => { setInboxProject(id ?? ''); setSection('messages'); }} />}
+      {section === 'messages' && <TeamInbox workspace={workspace} keyValue={keyValue} run={run} refresh={refreshMessages} initialProject={inboxProject} />}
       {section === 'clients' && <section className="panel team-project-list">
         <h2>Clients ({workspace.users.length})</h2>
         <details className="project-search" open={!!(clientSearch || loginYear || loginDate) || undefined}>
@@ -700,6 +713,8 @@ export function TeamConsole({ clientId, showMessages = false }: { clientId?: str
       {section === 'create' && <CreateProject keyValue={keyValue} workspace={workspace} run={run} />}
       {section === 'projects' && <>
         <section className="panel team-project-list"><h2>Projects</h2>
+          {statusFilter && <div className="actions dashboard-filter"><span>Showing · {statusFilter}</span>
+            <button className="button secondary compact" onClick={() => setStatusFilter('')}>Clear status filter</button></div>}
           <details className="project-search">
             <summary>Search &amp; filter projects</summary>
             <div className="client-filters">

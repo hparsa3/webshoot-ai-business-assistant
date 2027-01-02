@@ -201,6 +201,22 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .team-header .sidebar-brand small { color: var(--muted); }
 .team-header .actions { margin: 0; }
 .team-shell .content { max-width: 1200px; }
+.team-dashboard { display: grid; gap: 18px; }
+.team-dashboard .dashboard-bottom { margin-top: 0; }
+.team-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: 12px; overflow: hidden; background: var(--dark); color: #f8f3e8; }
+.team-metrics > * { display: grid; gap: 8px; padding: 20px; text-align: left; color: inherit; border: 0; background: radial-gradient(ellipse at top right, #3b3423, transparent 65%); }
+.team-metrics > * + * { border-left: 1px solid #414137; }
+.team-metrics span, .team-metrics small { color: #d2cabb; }
+.team-metrics strong { color: #f0d392; font-size: 32px; line-height: 1; }
+.team-metrics button:hover { background-color: #303028; }
+.dashboard-row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; padding: 12px 4px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink); }
+.dashboard-row:hover { background: #f0ece2; }
+.dashboard-row span:not(.unread-count) { display: grid; gap: 3px; }
+.dashboard-filter { margin-bottom: 12px; }
+@media (max-width: 700px) {
+  .team-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .team-metrics > * { padding: 14px; }
+}
 .team-form h2 { margin-bottom: 16px; }
 .team-manager { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
 .team-project-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(110px, 1fr); align-items: center; gap: 12px; border: 0; border-top: 1px solid var(--line); background: transparent; text-align: left; padding: 14px 8px; color: var(--ink); }
