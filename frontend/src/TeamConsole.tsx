@@ -12,6 +12,7 @@ import { encodeMessageImage } from './api';
 import { ImageAttachment } from './ImageAttachment';
 import { ClearConversation } from './MessageControls';
 import { ChatThread, HighlightText } from './ChatThread';
+import { ChatSearch } from './ChatSearch';
 import type { MessageMutation } from './MessageControls';
 import { TeamDashboard } from './TeamDashboard';
 import { TeamCalendar } from './TeamCalendar';
@@ -195,12 +196,8 @@ function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { work
     {project && <div className="inbox-detail"><h3>{project.name}</h3>
       {readError && <p className="error" role="alert">{readError}</p>}
       {unreadKey && <button className="button secondary compact" onClick={() => void markConversationRead()}>Mark new messages as read</button>}
-      <div className="chat-search-tools"><label className="field">Search this conversation<input type="search" value={messageSearch}
-        onChange={e => { setMessageSearch(e.target.value); setMatchIndex(0); }} placeholder="Message text" /></label>
-        {localQuery && <div className="chat-search-navigation" role="status"><span>{matches.length ? `${matchIndex % matches.length + 1} of ${matches.length}` : 'No matches'}</span>
-          <button className="button secondary compact" disabled={!matches.length} aria-label="Previous match" onClick={() => setMatchIndex(i => (i - 1 + matches.length) % matches.length)}>←</button>
-          <button className="button secondary compact" disabled={!matches.length} aria-label="Next match" onClick={() => setMatchIndex(i => (i + 1) % matches.length)}>→</button></div>}
-      </div>
+      <ChatSearch value={messageSearch} onChange={value => { setMessageSearch(value); setMatchIndex(0); }}
+        count={matches.length} index={matchIndex} onNavigate={setMatchIndex} />
       <TeamConversation messages={messages} keyValue={keyValue} mutate={mutate} search={messageSearch} focusedId={activeMatch?.id} />
       <ClearConversation projectId={project.id} mutate={mutate} />
       <TeamMessageComposer key={project.id} onSend={(text, image) => run(

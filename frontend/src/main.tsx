@@ -4,6 +4,7 @@ import { Icon } from './icons';
 import { ImageAttachment } from './ImageAttachment';
 import { ClearConversation } from './MessageControls';
 import { ChatThread } from './ChatThread';
+import { ChatSearch } from './ChatSearch';
 import type { MessageMutation } from './MessageControls';
 import { formatDate, formatTimestamp, serviceLabel, services, statuses } from './data';
 import type { FileStatus, Message, PortalFile, Project, Service, Status } from './data';
@@ -198,19 +199,20 @@ function FilePreview({ file, close }: { file: PortalFile; close: () => void }) {
     <div className="actions"><a className="button primary" href={'/portal-api/files/' + encodeURIComponent(file.id) + '/download'}><Icon name="download" size={16} /> Download file</a></div>
   </dialog>;
 }
-function Messages({ projects, messages, id, send, mutate, sync, readIds, onRead, embedded = false }: {
+function Messages({ projects, messages, id, send, mutate, sync, readIds, onRead, embedded = false, initialSearch = '' }: {
   projects: Project[]; messages: Message[]; id?: string; send: (id: string, text: string, image?: string) => Promise<boolean>;
-  mutate: MessageMutation; sync: () => Promise<void>; readIds: string[]; onRead: (ids: string[]) => Promise<void>; embedded?: boolean;
+  mutate: MessageMutation; sync: () => Promise<void>; readIds: string[]; onRead: (ids: string[]) => Promise<void>; embedded?: boolean; initialSearch?: string;
 }) {
   const [draft, setDraft] = useState('');
   const [image, setImage] = useState<File | null>(null);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
+  const [matchIndex, setMatchIndex] = useState(0);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const [selected, setSelected] = useState('');
   const project = projects.find(p => p.id === id);
-  useEffect(() => { setDraft(''); setImage(null); setSearch(''); setError(''); setExpanded(true); }, [id]);
+  useEffect(() => { setDraft(''); setImage(null); setSearch(initialSearch); setMatchIndex(0); setError(''); setExpanded(true); }, [id]);
   const unreadIds = new Set(readIds);
   const visibleUnread = expanded && project ? messages.filter(m => m.projectId === project.id && m.author === 'Webshoot Inc.' && !unreadIds.has(m.id)).map(m => m.id).join(',') : '';
   useEffect(() => {
@@ -221,6 +223,9 @@ function Messages({ projects, messages, id, send, mutate, sync, readIds, onRead,
     return () => document.removeEventListener('visibilitychange', markVisible);
   }, [visibleUnread, onRead]);
   const query = search.trim().toLowerCase();
+  const conversationMessages = messages.filter(m => m.projectId === project?.id);
+  const matches = query ? conversationMessages.filter(m => m.text.toLowerCase().includes(query)) : [];
+  const focusedId = matches.length ? matches[matchIndex % matches.length].id : undefined;
   const searchField = <label className={'field' + (project ? ' conversation-search' : '')}>Search messages<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Project name or message text" /></label>;
   if (!project) return <><Heading eyebrow="Workspace" title="Messages" subtitle="Conversations with your project team." />{searchField}<div className="file-list">{projects.filter(p =>
     p.name.toLowerCase().includes(query) || messages.some(m => m.projectId === p.id && m.text.toLowerCase().includes(query))
@@ -231,16 +236,18 @@ function Messages({ projects, messages, id, send, mutate, sync, readIds, onRead,
       if (selected === p.id) setSelected('');
       else { setSelected(p.id); void sync().catch(err => setError(err.message)); }
     }}><span className="square-icon"><Icon name="message" /></span><span className="file-info"><strong>{p.name}</strong><small>{last?.text || (last?.hasImage ? 'Photo attachment' : 'Start a conversation')}</small></span>{unread > 0 && <span className="unread-count">{unread} new</span>}<span>{selected === p.id ? '−' : '+'}</span></button>
-      {selected === p.id && <Messages projects={projects} messages={messages} id={p.id} send={send} mutate={mutate} sync={sync} readIds={readIds} onRead={onRead} embedded />}
+      {selected === p.id && <Messages projects={projects} messages={messages} id={p.id} send={send} mutate={mutate} sync={sync} readIds={readIds} onRead={onRead} embedded
+        initialSearch={query && messages.some(m => m.projectId === p.id && m.text.toLowerCase().includes(query)) ? search.trim() : ''} />}
     </div>;
   })}</div></>;
-  return <>{!embedded && <><a className="back-link" href="#/messages"><Icon name="back" size={16} /> All conversations</a><Heading eyebrow="Messages" title={project.name} subtitle="Project conversation" />{searchField}</>}
+  return <>{!embedded && <><a className="back-link" href="#/messages"><Icon name="back" size={16} /> All conversations</a><Heading eyebrow="Messages" title={project.name} subtitle="Project conversation" /></>}
     <section className="panel conversation">
       <button className="conversation-toggle" aria-expanded={expanded} onClick={() => {
         setExpanded(!expanded); if (!expanded) void sync().catch(err => setError(err.message));
       }}>Project conversation <span>{expanded ? '−' : '+'}</span></button>
       {expanded && <>
-      <ChatThread messages={messages.filter(m => m.projectId === project.id && (m.text.toLowerCase().includes(query) || m.author.toLowerCase().includes(query)))}
+      <ChatSearch value={search} onChange={value => { setSearch(value); setMatchIndex(0); }} count={matches.length} index={matchIndex} onNavigate={setMatchIndex} />
+      <ChatThread messages={conversationMessages} search={search} focusedId={focusedId}
         ownAuthor="You" mutate={mutate} attachment={m => <a href={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} target="_blank" rel="noreferrer"><img className="message-image" src={'/portal-api/messages/' + encodeURIComponent(m.id) + '/image'} alt="Message attachment" /></a>} />
       <ClearConversation projectId={project.id} mutate={mutate} />
       <form onSubmit={async e => {
