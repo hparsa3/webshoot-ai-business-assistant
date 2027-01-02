@@ -18,11 +18,13 @@ function shiftMonth(day: string, amount: number) {
   return dayKey(utcDay(year, month - 1 + amount, 1));
 }
 
-export function TeamCalendar({ workspace, onProject }: { workspace: TeamWorkspace; onProject: (id: string) => void }) {
+export function TeamCalendar({ workspace, keyValue, onProject }: { workspace: TeamWorkspace; keyValue: string; onProject: (id: string) => void }) {
   const zone = useBookingZone();
   const [today, setToday] = useState(() => todayInZone(''));
   const [month, setMonth] = useState(() => monthStart(today));
   const [selected, setSelected] = useState(today);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const initialDay = useRef(today);
   useEffect(() => {
     const current = todayInZone(zone);
@@ -49,6 +51,20 @@ export function TeamCalendar({ workspace, onProject }: { workspace: TeamWorkspac
     setMonth(next); setSelected(next);
   }
   function goToday() { const current = todayInZone(zone); setToday(current); setMonth(monthStart(current)); setSelected(current); }
+  async function exportCalendar(all: boolean) {
+    setExporting(true); setExportError('');
+    try {
+      const response = await fetch('/portal-admin/calendar.ics' + (all ? '' : '?month=' + month), {
+        headers: { 'X-Admin-Key': keyValue }, credentials: 'same-origin',
+      });
+      if (!response.ok) throw new Error('Calendar export failed. Please retry.');
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url; link.download = 'webshoot-bookings' + (all ? '' : '-' + month.slice(0, 7)) + '.ics'; link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { setExportError(err instanceof Error ? err.message : 'Calendar export failed. Please retry.'); }
+    finally { setExporting(false); }
+  }
   const monthLabel = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(first);
   return <section className="panel team-calendar" aria-label="Booking calendar">
     <div className="calendar-heading"><div><p className="eyebrow">Scheduling</p><h2>Booking calendar</h2>
@@ -57,6 +73,9 @@ export function TeamCalendar({ workspace, onProject }: { workspace: TeamWorkspac
         <button className="button secondary compact" onClick={goToday}>Today</button>
         <button className="button secondary compact" onClick={() => move(1)} aria-label="Next month">→</button></div>
     </div>
+    <div className="actions calendar-export"><button className="button secondary compact" disabled={exporting} onClick={() => void exportCalendar(false)}>Export month (.ics)</button>
+      <button className="button secondary compact" disabled={exporting} onClick={() => void exportCalendar(true)}>Export all bookings (.ics)</button></div>
+    {exportError && <p className="error" role="alert">{exportError}</p>}
     <h3 className="calendar-month" aria-live="polite">{monthLabel}</h3>
     <div className="calendar-grid">
       {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => <div className="calendar-weekday" key={d}>{d}</div>)}

@@ -675,7 +675,7 @@ export function TeamConsole({ clientId, showMessages = false }: { clientId?: str
       {unreadCount > 0 && section !== 'messages' && <div className="inbox-alert" role="status">You have {unreadCount} new {unreadCount === 1 ? 'message' : 'messages'}. <button className="text-link" onClick={() => { setInboxProject(''); setSection('messages'); }}>Open messages →</button></div>}
       {busy && <p role="status">Saving…</p>}{notice && <p className="success-text" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
       {section === 'client' && <CreateClient keyValue={keyValue} run={run} />}
-      {section === 'calendar' && <TeamCalendar workspace={workspace} onProject={id => {
+      {section === 'calendar' && <TeamCalendar workspace={workspace} keyValue={keyValue} onProject={id => {
         setStatusFilter(''); setProjectSearch(''); setProjectDate(''); setProjectYear(''); setSelected(id); setSection('projects');
       }} />}
       {section === 'overview' && <TeamDashboard workspace={workspace}

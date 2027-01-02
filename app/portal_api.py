@@ -25,6 +25,7 @@ from .message_notifications import enqueue_message_email
 from .booking import booking_start, booking_zone_name, booking_data, lock_booking_schedule
 from .portal_security import hash_password, token_hash, verify_password
 from .project_status import change_project_status
+from .calendar_export import calendar_document
 
 router = APIRouter(prefix="/portal-api", tags=["client portal"])
 staff = APIRouter(prefix="/portal-admin", tags=["portal staff"])
@@ -495,6 +496,22 @@ def create_user(data: UserCreate, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(409, "Account already exists") from exc
     return user_data(user)
+
+
+@staff.get("/calendar.ics")
+def export_booking_calendar(month: date | None = None, db: Session = Depends(get_db)):
+    if month and month.day != 1:
+        raise HTTPException(422, "Use the first day of the month.")
+    rows = db.execute(select(PortalProject, ProjectBooking)
+                      .join(ProjectBooking, ProjectBooking.project_id == PortalProject.id)
+                      .order_by(ProjectBooking.starts_at)).all()
+    if month:
+        rows = [(project, booking) for project, booking in rows
+                if (booking_data(booking) or {}).get("date", "")[:7] == month.isoformat()[:7]]
+    filename = "webshoot-bookings" + ("-" + month.strftime("%Y-%m") if month else "") + ".ics"
+    return Response(calendar_document(rows), media_type="text/calendar", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store",
+    })
 
 
 @staff.get("/workspace")
