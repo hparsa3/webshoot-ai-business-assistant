@@ -9,10 +9,15 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import Date, DateTime, JSON, String, Text, inspect, text, select
+from sqlalchemy import Date, DateTime, ForeignKey, JSON, String, Text, inspect, text, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .database import Base, get_db
+from .portal_api import BookingCreate, Service, booking_start, project_data, reserve_project
+from .portal_models import PortalProject, PortalUser, ProjectBooking
+from .booking import lock_booking_schedule
+from .reporting import record_created
+from sqlalchemy.exc import IntegrityError
 
 router = APIRouter(prefix="/portal-admin/opportunities", tags=["Opportunity agent"])
 logger = logging.getLogger(__name__)
@@ -37,6 +42,21 @@ class Opportunity(Base):
     follow_up_action: Mapped[str] = mapped_column(String(500), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class OpportunityProjectLink(Base):
+    __tablename__ = "opportunity_project_links"
+    opportunity_id: Mapped[str] = mapped_column(ForeignKey("sales_opportunities.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("portal_projects.id", ondelete="CASCADE"), unique=True)
+
+
+class OpportunityProjectCreate(BaseModel):
+    user_id: str
+    name: str = Field(min_length=1, max_length=150)
+    service: Service
+    target: date
+    milestone: str = Field(default="Project briefing", min_length=1, max_length=200)
+    booking: BookingCreate | None = None
 
 
 def valid_url(value):
@@ -233,8 +253,10 @@ def assess(data: Source, focus: str = SERVICES):
     return assess_sources([data.model_dump()], focus)[0]
 
 
-def serialize(row):
+def serialize(row, db=None):
+    link = db.get(OpportunityProjectLink, row.id) if db else None
     return {"id": row.id, "source": {"title": row.title, "url": row.url, "brief": row.brief},
+            "projectId": link.project_id if link else None,
             "assessment": row.analysis, "stage": row.stage, "notes": row.notes,
             "followUpDate": row.follow_up_date.isoformat() if row.follow_up_date else None,
             "followUpAction": row.follow_up_action or "",
@@ -243,7 +265,7 @@ def serialize(row):
 
 @router.get("")
 def list_opportunities(db: Session = Depends(get_db)):
-    return [serialize(row) for row in db.scalars(select(Opportunity).order_by(Opportunity.created_at.desc())).all()]
+    return [serialize(row, db) for row in db.scalars(select(Opportunity).order_by(Opportunity.created_at.desc())).all()]
 
 
 @router.post("", status_code=201)
@@ -256,7 +278,7 @@ def save_opportunity(data: SaveInput, db: Session = Depends(get_db)):
     row = Opportunity(title=data.title, url=data.url, brief=data.brief, analysis=data.assessment.model_dump())
     db.add(row)
     db.commit()
-    return serialize(row)
+    return serialize(row, db)
 
 
 @router.patch("/{id}")
@@ -272,4 +294,37 @@ def update_opportunity(id: str, data: UpdateInput, db: Session = Depends(get_db)
     if data.outreach_draft is not None:
         row.analysis = {**row.analysis, "outreach_draft": data.outreach_draft}
     db.commit()
-    return serialize(row)
+    return serialize(row, db)
+
+
+@router.post("/{id}/project", status_code=201)
+def create_opportunity_project(id: str, data: OpportunityProjectCreate, db: Session = Depends(get_db)):
+    lock_booking_schedule(db)
+    lock_opportunity_sources(db)
+    row = db.get(Opportunity, id)
+    if not row:
+        raise HTTPException(404, "Opportunity not found.")
+    if db.get(OpportunityProjectLink, id):
+        raise HTTPException(409, "This opportunity already has a project.")
+    if not db.get(PortalUser, data.user_id):
+        raise HTTPException(404, "Client not found.")
+    if not data.name.strip():
+        raise HTTPException(422, "Enter a project name.")
+    project = PortalProject(user_id=data.user_id, name=data.name.strip(), service=data.service,
+                            target=data.target, milestone=data.milestone, status="Planning")
+    db.add(project)
+    try:
+        record_created(db, project)
+        if data.booking:
+            reserve_project(db, project, data.booking)
+        db.flush()
+        db.add(OpportunityProjectLink(opportunity_id=id, project_id=project.id))
+        row.stage = "won"
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if data.booking and db.scalar(select(ProjectBooking.project_id).where(
+                ProjectBooking.starts_at == booking_start(data.booking.date, data.booking.time))):
+            raise HTTPException(409, "This date and time has already been booked. Please choose another time.") from exc
+        raise HTTPException(409, "The opportunity could not be linked. Please refresh and retry.") from exc
+    return {"opportunity": serialize(row, db), "project": {**project_data(project, db), "userId": data.user_id}}

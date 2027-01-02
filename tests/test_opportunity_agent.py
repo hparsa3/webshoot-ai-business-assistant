@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app
 from app.opportunity_agent import ensure_opportunity_columns, provider_failure, search_sources
+from app.portal_models import PortalUser, PortalProject
 from sqlalchemy import text
 
 ASSESSMENT = {"fit": "high", "needs": ["Video"], "evidence": ["Video production"],
@@ -71,6 +72,39 @@ class OpportunityTests(unittest.TestCase):
                 self.assertEqual(tuple(row), ("existing", None, ""))
         finally:
             engine.dispose()
+
+    def test_handoff_links_client_and_prevents_duplicates(self):
+        from sqlalchemy.orm import Session
+        with Session(self.engine) as db:
+            client = PortalUser(name="Client", email="client@example.com", password_hash="test")
+            db.add(client)
+            db.commit()
+            client_id = client.id
+        path = "/portal-admin/opportunities"
+        source = {"title": "Video contract", "url": "https://example.com/contract",
+                  "brief": "Video production", "assessment": ASSESSMENT}
+        opportunity = self.client.post(path, json=source, headers=self.headers).json()
+        endpoint = path + "/" + opportunity["id"] + "/project"
+        payload = {"user_id": client_id, "name": "Video project", "service": "videography",
+                   "target": "2027-06-12", "booking": {"date": "2027-06-12", "time": "10:00"}}
+        self.assertEqual(self.client.post(endpoint, json=payload).status_code, 401)
+        self.assertEqual(self.client.post(endpoint, json={**payload, "user_id": "missing"}, headers=self.headers).status_code, 404)
+        response = self.client.post(endpoint, json=payload, headers=self.headers)
+        self.assertEqual(response.status_code, 201, response.text)
+        project = response.json()["project"]
+        self.assertEqual(project["status"], "Confirmed")
+        self.assertEqual(response.json()["opportunity"]["projectId"], project["id"])
+        self.assertEqual(response.json()["opportunity"]["stage"], "won")
+        self.assertEqual(self.client.post(endpoint, json=payload, headers=self.headers).status_code, 409)
+        other = self.client.post(path, json={**source, "url": "https://example.com/other"}, headers=self.headers).json()
+        conflict = self.client.post(path + "/" + other["id"] + "/project", json=payload, headers=self.headers)
+        self.assertEqual(conflict.status_code, 409)
+        with Session(self.engine) as db:
+            from sqlalchemy import select, func
+            self.assertEqual(db.scalar(select(func.count()).select_from(PortalProject)), 1)
+        self.assertEqual(self.client.delete("/portal-admin/projects/" + project["id"], headers=self.headers).status_code, 204)
+        rows = self.client.get(path, headers=self.headers).json()
+        self.assertIsNone(next(r for r in rows if r["id"] == opportunity["id"])["projectId"])
 
     def test_search_uses_cited_sources(self):
         annotation = SimpleNamespace(type="url_citation", url="https://example.com/rfp", title="RFP",

@@ -734,7 +734,10 @@ export function TeamConsole({ clientId, showMessages = false }: { clientId?: str
       {section === 'reports' && <TeamReports keyValue={keyValue} />}
       {section === 'inventory' && <TeamInventory keyValue={keyValue} />}
       {section === 'accounting' && <TeamAccounting keyValue={keyValue} />}
-      {section === 'opportunities' && <TeamOpportunities keyValue={keyValue} />}
+      {section === 'opportunities' && <TeamOpportunities keyValue={keyValue} users={workspace.users}
+        onWorkspaceChanged={() => { void refreshMessages().catch(() => setConnected(false)); }}
+        onProject={id => { setStatusFilter(''); setProjectSearch(''); setProjectDate(''); setProjectYear('');
+          setSelected(id); setSection('projects'); }} />}
       {section === 'calendar' && <TeamCalendar workspace={workspace} keyValue={keyValue} onProject={id => {
         setStatusFilter(''); setProjectSearch(''); setProjectDate(''); setProjectYear(''); setSelected(id); setSection('projects');
       }} />}

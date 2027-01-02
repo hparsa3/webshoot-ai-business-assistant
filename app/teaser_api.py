@@ -198,6 +198,7 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
 
 
 def remove_project_records(project: PortalProject, db: Session, locks: ExitStack) -> None:
+    from .opportunity_agent import OpportunityProjectLink
     review_ids = db.scalars(select(TeaserReview.id).where(TeaserReview.project_id == project.id)
                             .order_by(TeaserReview.id).with_for_update()).all()
     for review_id in review_ids:
@@ -215,6 +216,7 @@ def remove_project_records(project: PortalProject, db: Session, locks: ExitStack
     db.execute(delete(MessageEmailJob).where(MessageEmailJob.message_id.in_(message_ids)))
     for model in (PortalAttachment, PortalMessage, PortalUpdate, ProjectBooking):
         db.execute(delete(model).where(model.project_id == project.id))
+    db.execute(delete(OpportunityProjectLink).where(OpportunityProjectLink.project_id == project.id))
     db.delete(project)
 
 

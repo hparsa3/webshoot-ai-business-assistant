@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { teamRequest } from './team-api';
+import { teamRequest, type StaffUser } from './team-api';
 import { OpportunitySchedule } from './OpportunitySchedule';
+import { OpportunityHandoff } from './OpportunityHandoff';
 
 interface Source { title: string; url: string; brief: string }
 interface Assessment { fit: 'high' | 'medium' | 'low' | 'uncertain'; needs: string[]; evidence: string[];
   gaps: string[]; next_step: string; outreach_draft: string }
 interface Result { source: Source; assessment: Assessment }
 interface Saved extends Result { id: string; stage: string; notes: string; updatedAt: string;
-  followUpDate: string | null; followUpAction: string }
+  followUpDate: string | null; followUpAction: string; projectId?: string | null }
 interface Config { aiConfigured: boolean; searchConfigured: boolean; defaultFocus: string }
 const stages = ['new', 'reviewing', 'contacted', 'proposal', 'won', 'lost', 'archived'];
 const closedStages = new Set(['won', 'lost', 'archived']);
@@ -24,9 +25,10 @@ function followUpLabel(row: Saved, today: string) {
 }
 interface FollowUp { followUpDate: string | null; followUpAction: string }
 
-function OpportunityCard({ result, saved, onSave, onUpdate, busy, today }: {
+function OpportunityCard({ result, saved, onSave, onUpdate, busy, today, children }: {
   result: Result; saved?: Saved; onSave?: (draft: string) => void;
   onUpdate?: (stage: string, notes: string, draft: string, followUp: FollowUp) => void; busy: boolean; today: string;
+  children?: React.ReactNode;
 }) {
   const [stage, setStage] = useState(saved?.stage ?? 'new');
   const [notes, setNotes] = useState(saved?.notes ?? '');
@@ -57,10 +59,13 @@ function OpportunityCard({ result, saved, onSave, onUpdate, busy, today }: {
     <div className="actions">{onSave && <button className="button primary" disabled={busy} onClick={() => onSave(draft)}>Save opportunity</button>}
       {onUpdate && <button className="button secondary" disabled={busy}
         onClick={() => onUpdate(stage, notes, draft, { followUpDate: followUpDate || null, followUpAction })}>Save changes</button>}</div>
+    {children}
   </article>;
 }
 
-export function TeamOpportunities({ keyValue }: { keyValue: string }) {
+export function TeamOpportunities({ keyValue, users, onProject, onWorkspaceChanged }: {
+  keyValue: string; users: StaffUser[]; onProject: (id: string) => void; onWorkspaceChanged: () => void;
+}) {
   const [config, setConfig] = useState<Config | null>(null);
   const [focus, setFocus] = useState('');
   const [query, setQuery] = useState('Montreal Quebec freelance video production RFP contract');
@@ -190,7 +195,13 @@ export function TeamOpportunities({ keyValue }: { keyValue: string }) {
     {!saved.length && <p className="muted">No saved opportunities yet.</p>}
     {!!saved.length && !visible.length && <p className="muted">No opportunities match these filters.</p>}
     {visible.map(r => <OpportunityCard key={r.id} result={r} saved={r} busy={busy} today={today}
-      onUpdate={(s, n, d, f) => update(r.id, s, n, d, f)} />)}
+      onUpdate={(s, n, d, f) => update(r.id, s, n, d, f)}>
+      <OpportunityHandoff opportunityId={r.id} title={r.source.title} projectId={r.projectId} users={users}
+        keyValue={keyValue} busy={busy} onProject={onProject} onCreated={row => {
+          setSaved(rows => rows.map(item => item.id === row.id ? { ...item, ...row } : item));
+          setNotice('Client project created.'); onWorkspaceChanged();
+        }} />
+    </OpportunityCard>)}
     </section>
   </section>;
 }
