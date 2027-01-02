@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { formatTimestamp, serviceLabel } from './data';
 import type { Service } from './data';
 import { teamRequest } from './team-api';
+import { PdfExport } from './PdfExport';
 
 type Period = 'day' | 'week' | 'month' | 'year';
 const metrics = ['created', 'confirmed', 'in_progress', 'awaiting_feedback', 'completed', 'cancelled', 'booking_released', 'planning'] as const;
@@ -53,7 +54,8 @@ function PerformanceReports({ keyValue }: { keyValue: string }) {
   const max = Math.max(1, ...(report?.series.map(row => row.counts[metric]) ?? []));
   return <section className="panel team-reports"><div className="section-heading"><div><p className="eyebrow">Performance</p>
     <h2>Team reports</h2><p className="muted">Project activity by period and service.</p></div>
-    <button className="button secondary compact" disabled={!report} onClick={() => report && exportCsv(report)}>Export CSV</button></div>
+    <div className="actions"><button className="button secondary compact" disabled={!report} onClick={() => report && exportCsv(report)}>Export CSV</button>
+    <PdfExport keyValue={keyValue} path={`performance.pdf?period=${period}&anchor=${anchor}`} disabled={!report} /></div></div>
     <div className="filters" aria-label="Report period">{periods.map(p => <button key={p.id} aria-pressed={period === p.id}
       className={period === p.id ? 'selected' : ''} onClick={() => setPeriod(p.id)}>{p.label}</button>)}</div>
     <div className="report-toolbar"><label className="field">Report date<input type="date" value={anchor} max="9998-12-31" onChange={e => { if (e.target.value) setAnchor(e.target.value); }} /></label>
@@ -125,7 +127,8 @@ function PaymentReports({ keyValue }: { keyValue: string }) {
   const max = Math.max(1, ...(report?.series.map(row => Number(row.amounts[currency] ?? 0)) ?? []));
   return <section className="panel team-reports"><div className="section-heading"><div><p className="eyebrow">Payments</p>
     <h2>Confirmed payments</h2><p className="muted">Amounts confirmed by the team, grouped by currency.</p></div>
-    <button className="button secondary compact" disabled={!report} onClick={() => report && exportPayments(report)}>Export CSV</button></div>
+    <div className="actions"><button className="button secondary compact" disabled={!report} onClick={() => report && exportPayments(report)}>Export CSV</button>
+    <PdfExport keyValue={keyValue} path={`payments.pdf?period=${period}&anchor=${anchor}`} disabled={!report} /></div></div>
     <div className="filters" aria-label="Payment report period">{periods.map(p => <button key={p.id} aria-pressed={period === p.id}
       className={period === p.id ? 'selected' : ''} onClick={() => setPeriod(p.id)}>{p.label}</button>)}</div>
     <div className="report-toolbar"><label className="field">Report date<input type="date" min="1900-01-01" max="9998-12-31" value={anchor}

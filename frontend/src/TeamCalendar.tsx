@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { formatDate } from './data';
 import { useBookingZone } from './booking';
 import type { TeamWorkspace } from './team-api';
+import { PdfExport } from './PdfExport';
 
 const dayKey = (d: Date) => d.toISOString().slice(0, 10);
 const utcDay = (year: number, month: number, day: number) => new Date(Date.UTC(year, month, day, 12));
@@ -74,7 +75,9 @@ export function TeamCalendar({ workspace, keyValue, onProject }: { workspace: Te
         <button className="button secondary compact" onClick={() => move(1)} aria-label="Next month">→</button></div>
     </div>
     <div className="actions calendar-export"><button className="button secondary compact" disabled={exporting} onClick={() => void exportCalendar(false)}>Export month (.ics)</button>
-      <button className="button secondary compact" disabled={exporting} onClick={() => void exportCalendar(true)}>Export all bookings (.ics)</button></div>
+      <button className="button secondary compact" disabled={exporting} onClick={() => void exportCalendar(true)}>Export all bookings (.ics)</button>
+      <PdfExport keyValue={keyValue} path={'calendar.pdf?month=' + month} label="Month PDF" />
+      <PdfExport keyValue={keyValue} path="calendar.pdf" label="All bookings PDF" /></div>
     {exportError && <p className="error" role="alert">{exportError}</p>}
     <h3 className="calendar-month" aria-live="polite">{monthLabel}</h3>
     <div className="calendar-grid">

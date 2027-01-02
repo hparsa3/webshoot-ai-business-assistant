@@ -6,3 +6,4 @@ python-dotenv
 openai
 tzdata
 imageio-ffmpeg
+reportlab>=4.2,<5
