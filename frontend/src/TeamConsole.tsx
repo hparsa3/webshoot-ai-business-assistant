@@ -13,6 +13,7 @@ import { ImageAttachment } from './ImageAttachment';
 import { ClearConversation, MessageControls, pinnedFirst } from './MessageControls';
 import type { MessageMutation } from './MessageControls';
 import { TeamDashboard } from './TeamDashboard';
+import { TeamCalendar } from './TeamCalendar';
 
 type Action = (operation: () => Promise<unknown>, message: string) => Promise<boolean>;
 const value = (data: FormData, key: string) => String(data.get(key) ?? '').trim();
@@ -582,7 +583,7 @@ function ProjectManager({ project, keyValue, run, messages }: { project: StaffPr
 export function TeamConsole({ clientId, showMessages = false }: { clientId?: string; showMessages?: boolean }) {
   const [keyValue, setKeyValue] = useState('');
   const [workspace, setWorkspace] = useState<TeamWorkspace | null>(null);
-  const [section, setSection] = useState<'overview' | 'projects' | 'clients' | 'messages' | 'client' | 'create'>(showMessages ? 'messages' : 'overview');
+  const [section, setSection] = useState<'overview' | 'projects' | 'calendar' | 'clients' | 'messages' | 'client' | 'create'>(showMessages ? 'messages' : 'overview');
   useEffect(() => { if (showMessages) setSection('messages'); }, [showMessages]);
   const [inboxProject, setInboxProject] = useState('');
   const [statusFilter, setStatusFilter] = useState<Status | ''>('');
@@ -670,10 +671,13 @@ export function TeamConsole({ clientId, showMessages = false }: { clientId?: str
         onBack={() => setSection('clients')} onProject={id => { setSelected(id); setSection('projects'); window.location.hash = '/team'; }}
         onChanged={() => { void teamRequest<TeamWorkspace>(keyValue, '/workspace').then(setWorkspace).catch(() => setConnected(false)); }} /> : <>
       <div className="page-heading"><div><p className="eyebrow">Webshoot Inc.</p><h1>Team workspace</h1><p className="subtitle">Manage client accounts and projects.</p></div><span className={'live-status ' + (connected ? 'live' : 'reconnecting')} role="status">{connected ? 'Auto-refresh on' : 'Refresh interrupted'}</span></div>
-      <div className="filters">{(['overview', 'projects', 'clients', 'messages', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setInboxProject(''); setStatusFilter(''); setNotice(''); setError(''); setChangingStatus(''); setEditingProject(''); setEditingClient(''); }}>{['Overview', 'Projects', 'Clients', 'Messages', 'Create client', 'Create project'][i]} {s === 'messages' && unreadCount > 0 && <span className="unread-count">{unreadCount}</span>}</button>)}</div>
+      <div className="filters">{(['overview', 'projects', 'calendar', 'clients', 'messages', 'client', 'create'] as const).map((s, i) => <button key={s} className={section === s ? 'selected' : ''} onClick={() => { setSection(s); setInboxProject(''); setStatusFilter(''); setNotice(''); setError(''); setChangingStatus(''); setEditingProject(''); setEditingClient(''); }}>{['Overview', 'Projects', 'Calendar', 'Clients', 'Messages', 'Create client', 'Create project'][i]} {s === 'messages' && unreadCount > 0 && <span className="unread-count">{unreadCount}</span>}</button>)}</div>
       {unreadCount > 0 && section !== 'messages' && <div className="inbox-alert" role="status">You have {unreadCount} new {unreadCount === 1 ? 'message' : 'messages'}. <button className="text-link" onClick={() => { setInboxProject(''); setSection('messages'); }}>Open messages →</button></div>}
       {busy && <p role="status">Saving…</p>}{notice && <p className="success-text" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}
       {section === 'client' && <CreateClient keyValue={keyValue} run={run} />}
+      {section === 'calendar' && <TeamCalendar workspace={workspace} onProject={id => {
+        setStatusFilter(''); setProjectSearch(''); setProjectDate(''); setProjectYear(''); setSelected(id); setSection('projects');
+      }} />}
       {section === 'overview' && <TeamDashboard workspace={workspace}
         onStatus={status => { setStatusFilter(status); setProjectSearch(''); setProjectDate(''); setProjectYear(''); setSelected(''); setSection('projects'); }}
         onProject={id => { setStatusFilter(''); setProjectSearch(''); setProjectDate(''); setProjectYear(''); setSelected(id); setSection('projects'); }}
