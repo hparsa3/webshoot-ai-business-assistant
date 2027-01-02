@@ -320,6 +320,29 @@ class PortalTests(unittest.TestCase):
             profile = self.client.get("/portal-admin/clients/a", headers=headers).json()
             self.assertEqual(profile["inquiries"][0]["projectId"], created.json()["id"])
 
+    def test_create_project_reserves_calendar_slot_atomically(self):
+        with patch.dict("os.environ", {"ADMIN_API_KEY": "test-admin-key-for-tests", "BOOKING_TIMEZONE": "America/Toronto"}):
+            headers = {"X-Admin-Key": "test-admin-key-for-tests"}
+            payload = {"user_id": "a", "name": "New shoot", "service": "photography", "status": "Confirmed",
+                       "target": "2027-06-01", "milestone": "Shoot",
+                       "booking": {"date": "2027-06-01", "time": "10:30"}}
+            response = self.client.post("/portal-admin/projects", headers=headers, json=payload)
+            self.assertEqual(response.status_code, 201, response.text)
+            self.assertEqual(response.json()["status"], "Confirmed")
+            self.assertEqual(response.json()["booking"], {"date": "2027-06-01", "time": "10:30", "timeZone": "America/Toronto"})
+            conflict = self.client.post("/portal-admin/projects", headers=headers, json={**payload, "name": "Duplicate"})
+            self.assertEqual(conflict.status_code, 409)
+            with self.sessions() as db:
+                self.assertEqual(db.query(PortalProject).filter(PortalProject.name == "Duplicate").count(), 0)
+            workspace = self.client.get("/portal-admin/workspace", headers=headers)
+            self.assertEqual(workspace.status_code, 200)
+            self.assertTrue(any(p.get("booking", {}).get("date") == "2027-06-01"
+                                for p in workspace.json()["projects"] if p.get("booking")))
+            planned = self.client.post("/portal-admin/projects", headers=headers,
+                                       json={**payload, "name": "Planning only", "status": "Planning", "booking": None})
+            self.assertEqual(planned.status_code, 201)
+            self.assertIsNone(planned.json()["booking"])
+
     def test_confirmed_booking_blocks_exact_slot_and_can_be_released(self):
         inquiry = {"client_name": "Client A", "email": "a@example.com", "service_type": "photography",
                    "message": "A photography request", "booking_date": "2027-06-01", "booking_time": "10:30"}

@@ -336,12 +336,26 @@ function ClientEditor({ client, keyValue, onSaved, onCancel }: {
   </form>;
 }
 
+function CreateBookingFields({ enabled, onChange, defaultTime = '' }: {
+  enabled: boolean; onChange: (enabled: boolean) => void; defaultTime?: string;
+}) {
+  const zone = useBookingZone();
+  return <div className="ledger-documents">
+    <label className="check-field"><input type="checkbox" checked={enabled} onChange={e => onChange(e.target.checked)} />
+      Reserve target date when creating project</label>
+    {enabled ? <><p className="muted">This confirms the project and adds the target date to the calendar · {zone || 'Loading time zone…'}</p>
+      <label className="field">Booking time<input name="bookingTime" type="time" step="60" defaultValue={defaultTime} required /></label></>
+      : <p className="muted">The project will be created without a calendar reservation.</p>}
+  </div>;
+}
+
 function ConvertInquiry({ clientId, inquiry, keyValue, onCancel, onCreated }: {
   clientId: string; inquiry: ClientDetail['inquiries'][number]; keyValue: string;
   onCancel: () => void; onCreated: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [reserve, setReserve] = useState(!!(inquiry.bookingDate && inquiry.bookingTime));
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
@@ -349,7 +363,8 @@ function ConvertInquiry({ clientId, inquiry, keyValue, onCancel, onCreated }: {
     setBusy(true); setError('');
     try {
       await teamRequest(keyValue, `/clients/${encodeURIComponent(clientId)}/inquiries/${encodeURIComponent(inquiry.id)}/project`, 'POST', {
-        name: value(data, 'name'), status: value(data, 'status'), target: value(data, 'target'), milestone: value(data, 'milestone'),
+        name: value(data, 'name'), status: reserve ? 'Confirmed' : value(data, 'status'), target: value(data, 'target'), milestone: value(data, 'milestone'),
+        booking: reserve ? { date: value(data, 'target'), time: value(data, 'bookingTime') } : null,
       });
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not create project.'); setBusy(false); return; }
     onCreated();
@@ -357,8 +372,9 @@ function ConvertInquiry({ clientId, inquiry, keyValue, onCancel, onCreated }: {
   return <form className="panel team-form conversion-form" onSubmit={submit}>
     <h3>Review project details</h3><p className="muted">The client and service come from this inquiry.</p>
     <label className="field">Project name<input name="name" maxLength={150} defaultValue={serviceLabel(inquiry.service as Service) + ' project'} required /></label>
-    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.filter(s => s !== 'Confirmed' && s !== 'Cancelled').map(s => <option key={s}>{s}</option>)}</select></label>
-    <label className="field">Target date<input name="target" type="date" defaultValue={inquiry.eventDate ?? ''} required /></label>
+    <label className="field">Status<select name="status" defaultValue="Planning" disabled={reserve}>{statuses.filter(s => s !== 'Confirmed' && s !== 'Cancelled').map(s => <option key={s}>{s}</option>)}</select></label>
+    <label className="field">Target date<input name="target" type="date" defaultValue={inquiry.bookingDate ?? inquiry.eventDate ?? ''} required /></label>
+    <CreateBookingFields enabled={reserve} onChange={setReserve} defaultTime={inquiry.bookingTime ?? ''} />
     <label className="field">Next milestone<input name="milestone" maxLength={200} defaultValue="Project briefing" required /></label>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="actions"><button className="button primary" disabled={busy}>{busy ? 'Creating…' : 'Create project'}</button>
@@ -498,21 +514,24 @@ function CreateClient({ keyValue, run }: { keyValue: string; run: Action }) {
 }
 
 function CreateProject({ keyValue, workspace, run }: { keyValue: string; workspace: TeamWorkspace; run: Action }) {
+  const [reserve, setReserve] = useState(true);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const form = e.currentTarget; const data = new FormData(form);
     const ok = await run(() => teamRequest(keyValue, '/projects', 'POST', {
       user_id: value(data, 'client'), name: value(data, 'name'), service: value(data, 'service'),
-      status: value(data, 'status'), target: value(data, 'target'), milestone: value(data, 'milestone'),
+      status: reserve ? 'Confirmed' : value(data, 'status'), target: value(data, 'target'), milestone: value(data, 'milestone'),
+      booking: reserve ? { date: value(data, 'target'), time: value(data, 'bookingTime') } : null,
     }), 'Project created.');
-    if (ok) form.reset();
+    if (ok) { form.reset(); setReserve(true); }
   }
   return <form className="panel request-form team-form" onSubmit={submit}>
     <h2>Create project</h2>
     <label className="field">Client<select name="client" required defaultValue=""><option value="" disabled>Select client</option>{workspace.users.map(u => <option key={u.id} value={u.id}>{u.name} · {u.email}</option>)}</select></label>
     <label className="field">Project name<input name="name" maxLength={150} required /></label>
     <label className="field">Service<select name="service">{services.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
-    <label className="field">Status<select name="status" defaultValue="Planning">{statuses.filter(s => s !== 'Confirmed' && s !== 'Cancelled').map(s => <option key={s}>{s}</option>)}</select></label>
+    <label className="field">Status<select name="status" defaultValue="Planning" disabled={reserve}>{statuses.filter(s => s !== 'Confirmed' && s !== 'Cancelled').map(s => <option key={s}>{s}</option>)}</select></label>
     <label className="field">Target date<input name="target" type="date" required /></label>
+    <CreateBookingFields enabled={reserve} onChange={setReserve} />
     <label className="field">Next milestone<input name="milestone" maxLength={200} required /></label>
     <button className="button primary" disabled={!workspace.users.length}>Create project</button>
   </form>;

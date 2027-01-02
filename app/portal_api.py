@@ -76,6 +76,11 @@ class UserEdit(EmailInput):
     name: str = Field(min_length=1, max_length=100)
 
 
+class BookingCreate(BaseModel):
+    date: date
+    time: clock_time
+
+
 class ProjectCreate(BaseModel):
     user_id: str
     name: str = Field(min_length=1, max_length=150)
@@ -83,6 +88,7 @@ class ProjectCreate(BaseModel):
     status: Status = "Planning"
     target: date
     milestone: str = Field(min_length=1, max_length=200)
+    booking: BookingCreate | None = None
 
 
 class ProjectEdit(BaseModel):
@@ -98,11 +104,7 @@ class InquiryProjectCreate(BaseModel):
     status: Status = "Planning"
     target: date
     milestone: str = Field(min_length=1, max_length=200)
-
-
-class BookingCreate(BaseModel):
-    date: date
-    time: clock_time
+    booking: BookingCreate | None = None
 
 
 class UpdateCreate(BaseModel):
@@ -706,7 +708,7 @@ def staff_client_detail(client_id: str, db: Session = Depends(get_db)):
 def convert_inquiry(client_id: str, inquiry_id: str, data: InquiryProjectCreate, db: Session = Depends(get_db)):
     if data.status == "Cancelled":
         raise HTTPException(422, "Create the project before cancelling it.")
-    if data.status == "Confirmed":
+    if data.status == "Confirmed" and not data.booking:
         raise HTTPException(422, "Approve and reserve a date in the project workspace first.")
     user = db.get(PortalUser, client_id)
     inquiry = db.get(InquiryRecord, inquiry_id)
@@ -714,13 +716,20 @@ def convert_inquiry(client_id: str, inquiry_id: str, data: InquiryProjectCreate,
         raise HTTPException(404, "Matching client inquiry not found")
     if db.scalar(select(PortalProject.id).where(PortalProject.inquiry_id == inquiry.id)):
         raise HTTPException(409, "This inquiry already has a project")
-    project = PortalProject(user_id=user.id, inquiry_id=inquiry.id, service=inquiry.service_type, **data.model_dump())
+    project = PortalProject(user_id=user.id, inquiry_id=inquiry.id, service=inquiry.service_type,
+                            **data.model_dump(exclude={"booking", "status"}),
+                            status="Planning" if data.booking else data.status)
     db.add(project)
-    record_created(db, project)
     try:
+        record_created(db, project)
+        if data.booking:
+            reserve_project(db, project, data.booking)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
+        if data.booking and db.scalar(select(ProjectBooking.project_id).where(
+                ProjectBooking.starts_at == booking_start(data.booking.date, data.booking.time))):
+            raise HTTPException(409, "This date and time has already been booked. Please choose another time.") from exc
         raise HTTPException(409, "This inquiry already has a project") from exc
     return {**project_data(project, db), "userId": user.id}
 
@@ -729,14 +738,21 @@ def convert_inquiry(client_id: str, inquiry_id: str, data: InquiryProjectCreate,
 def create_project(data: ProjectCreate, db: Session = Depends(get_db)):
     if data.status == "Cancelled":
         raise HTTPException(422, "Create the project before cancelling it.")
-    if data.status == "Confirmed":
+    if data.status == "Confirmed" and not data.booking:
         raise HTTPException(422, "Approve and reserve a date in the project workspace first.")
     if not db.get(PortalUser, data.user_id):
         raise HTTPException(404, "Client not found")
-    project = PortalProject(**data.model_dump())
+    project = PortalProject(**data.model_dump(exclude={"booking", "status"}),
+                            status="Planning" if data.booking else data.status)
     db.add(project)
     record_created(db, project)
-    db.commit()
+    try:
+        if data.booking:
+            reserve_project(db, project, data.booking)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "This date and time has already been booked. Please choose another time.") from exc
     return project_data(project, db)
 
 
@@ -776,19 +792,23 @@ def set_project_status(project_id: str, data: ProjectStatusChange, db: Session =
     return project_data(project, db)
 
 
-@staff.post("/projects/{project_id}/booking")
-def confirm_booking(project_id: str, data: BookingCreate, db: Session = Depends(get_db)):
+def reserve_project(db: Session, project: PortalProject, data: BookingCreate):
     start = booking_start(data.date, data.time)
     lock_booking_schedule(db)
-    project = db.get(PortalProject, project_id)
-    if not project:
-        raise HTTPException(404, "Project not found")
-    if db.get(ProjectBooking, project_id):
+    if db.get(ProjectBooking, project.id):
         raise HTTPException(409, "This project already has a reservation. Release it before changing the time.")
     if db.scalar(select(ProjectBooking.project_id).where(ProjectBooking.starts_at == start)):
         raise HTTPException(409, "This date and time has already been booked. Please choose another time.")
-    db.add(ProjectBooking(project_id=project_id, starts_at=start, timezone_name=booking_zone_name()))
+    db.add(ProjectBooking(project_id=project.id, starts_at=start, timezone_name=booking_zone_name()))
     change_project_status(project, "Confirmed", db)
+
+
+@staff.post("/projects/{project_id}/booking")
+def confirm_booking(project_id: str, data: BookingCreate, db: Session = Depends(get_db)):
+    project = db.get(PortalProject, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    reserve_project(db, project, data)
     try:
         db.commit()
     except IntegrityError as exc:
