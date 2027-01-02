@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .bank_models import BankAudit
+from .accounting_review import accounting_review_pdf
 from .bank_reconciliation import bank_csv, bank_pdf, bank_rows
 from .database import get_db
 from .inventory_api import CompanyPurchase, LedgerAudit, LedgerDocument
@@ -51,6 +52,7 @@ def accountant_package(start: date, end: date, db: Session = Depends(get_db)):
             write(archive, "accounting/ledger.pdf", accounting_pdf(start, end, db).body)
             write(archive, "bank/reconciliation.csv", bank_csv(start, end, None, db).body)
             write(archive, "bank/reconciliation.pdf", bank_pdf(start, end, None, db).body)
+            write(archive, "accounting/review-checklist.pdf", accounting_review_pdf(start, end, db).body)
             ledger_events = db.scalars(select(LedgerAudit).where(LedgerAudit.entry_id.in_(ids))
                                        .order_by(LedgerAudit.occurred_at)).all() if ids else []
             bank_events = db.scalars(select(BankAudit).where(BankAudit.transaction_id.in_(bank_ids))

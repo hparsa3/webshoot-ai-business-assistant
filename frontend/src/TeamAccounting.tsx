@@ -11,6 +11,40 @@ interface Ledger {
 }
 interface DocumentInfo { id: string; filename: string; sha256: string }
 interface Audit { action: string; at: string }
+interface Review {
+  entryCount: number;
+  entries: { id: string; name: string; date: string; issues: string[] }[];
+  unmatchedBank: { id: string; name: string; date: string; account: string }[];
+}
+
+function PeriodReview({ keyValue, query, revision }: { keyValue: string; query: string; revision: number }) {
+  const [review, setReview] = useState<Review | null>(null);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let active = true; setReview(null); setError('');
+    if (!query) return;
+    void teamRequest<Review>(keyValue, '/accountant/review' + query).then(r => { if (active) setReview(r); })
+      .catch(err => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [keyValue, query, revision, refresh]);
+  return <section className="ledger-entry">
+    <div className="section-heading"><div><h3>Accountant review checklist</h3>
+      <p className="muted">Check recorded information before exporting the selected period.</p></div>
+      <div className="actions"><button className="button secondary compact" disabled={!query}
+        onClick={() => setRefresh(n => n + 1)}>Refresh</button>
+        <PdfExport keyValue={keyValue} base="/portal-admin/accountant/" path={'review.pdf' + query}
+          label="Checklist PDF" disabled={!review} /></div></div>
+    {!query && <p className="muted">Select a start and end date.</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {review && <><p>{review.entryCount} ledger entries · {review.entries.length} need review · {review.unmatchedBank.length} unmatched bank transactions</p>
+      <details><summary>Ledger items to review ({review.entries.length})</summary>
+        {review.entries.map(r => <p key={r.id}><strong>{r.name}</strong> · {r.date}<br />{r.issues.join(' · ')}</p>)}</details>
+      <details><summary>Unmatched bank transactions ({review.unmatchedBank.length})</summary>
+        {review.unmatchedBank.map(r => <p key={r.id}>{r.date} · {r.account} · {r.name}</p>)}</details>
+      <p className="muted">This checklist covers recorded data. Have the accountant verify tax treatment and filing requirements.</p></>}
+  </section>;
+}
 
 async function download(keyValue: string, path: string, filename: string) {
   const response = await fetch('/portal-admin/ledger/' + path, { headers: { 'X-Admin-Key': keyValue } });
@@ -128,6 +162,7 @@ export function TeamAccounting({ keyValue }: { keyValue: string }) {
       <button onClick={() => { setStart(''); setEnd(''); }}>All time</button></div>
     <div className="report-toolbar"><label className="field">From<input type="date" value={start} onChange={e => setStart(e.target.value)} /></label>
       <label className="field">Through<input type="date" value={end} onChange={e => setEnd(e.target.value)} /></label></div>
+    <PeriodReview keyValue={keyValue} query={start && end && start <= end ? query : ''} revision={revision} />
     <div className="accountant-package">
       <div><strong>Accountant package</strong><p className="muted">Ledger and bank reports, receipts, audit history and a file integrity manifest for the selected dates.</p></div>
       <button className="button secondary compact" disabled={!report || !start || !end || start > end || packaging}

@@ -4,6 +4,8 @@ The Team workspace includes Accounting / Québec. Enter purchase and sales invoi
 
 ## Reporting
 
+The accountant review checklist lists incomplete ledger fields, missing original attachments and unmatched bank transactions for the selected dates. Refresh it after making changes. Its PDF is also included in the accountant ZIP. An empty checklist does not certify tax compliance or replace the accountant's review.
+
 In Accounting / Québec, select both dates and download the accountant ZIP package. It includes ledger and bank reports in PDF and CSV, supporting documents, audit histories and a SHA-256 manifest. Voided entries are excluded from ledger totals and retained in the package's audit and documents. The package uses the current recorded history for the selected dates. Attachments are limited to 100 MB per package; select a shorter period if needed. Keep the archive secure because it contains financial and personal information.
 
 - Select the applicable fiscal or tax reporting dates. The accounting report uses invoice date, falling back to transaction date when no invoice date is recorded.
