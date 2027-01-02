@@ -504,3 +504,9 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .team-accounting > .section-heading:not(:first-child) { margin-top: 24px; }
 .report-table-wrap + .muted,
 .inventory-categories + .report-table-wrap { margin-top: 16px; }
+.accountant-package {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 12px 20px; margin: 18px 0; padding: 16px; border: 1px solid var(--line);
+  border-radius: 9px; background: #f7f4ec;
+}
+.accountant-package .muted { margin-top: 5px; }

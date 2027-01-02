@@ -64,6 +64,7 @@ export function TeamAccounting({ keyValue }: { keyValue: string }) {
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [packaging, setPackaging] = useState(false);
   const form = useRef<HTMLDivElement>(null);
   const params = new URLSearchParams();
   if (start) params.set('start', start);
@@ -93,6 +94,24 @@ export function TeamAccounting({ keyValue }: { keyValue: string }) {
     setKind(p.entry_type ?? 'purchase'); setEditing(p); form.current?.scrollIntoView({ behavior: 'smooth' });
   }
   const setYear = (y: number) => { setStart(`${y}-01-01`); setEnd(`${y}-12-31`); };
+  async function exportPackage() {
+    if (!start || !end || start > end) return;
+    setPackaging(true); setError('');
+    try {
+      const response = await fetch('/portal-admin/accountant/package.zip' + query, {
+        headers: { 'X-Admin-Key': keyValue }, credentials: 'same-origin',
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(typeof body?.detail === 'string' ? body.detail : 'Package export failed.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a'); link.href = url;
+      link.download = `webshoot-accountant-${start}-${end}.zip`; link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Package export failed.'); }
+    finally { setPackaging(false); }
+  }
   return <section className="panel team-accounting">
     <div className="section-heading"><div><p className="eyebrow">Bookkeeping · Québec</p><h2>Accounting ledger</h2>
       <p className="muted">Record sales and purchases for accountant review. Use invoice dates for reporting periods.</p></div></div>
@@ -109,6 +128,11 @@ export function TeamAccounting({ keyValue }: { keyValue: string }) {
       <button onClick={() => { setStart(''); setEnd(''); }}>All time</button></div>
     <div className="report-toolbar"><label className="field">From<input type="date" value={start} onChange={e => setStart(e.target.value)} /></label>
       <label className="field">Through<input type="date" value={end} onChange={e => setEnd(e.target.value)} /></label></div>
+    <div className="accountant-package">
+      <div><strong>Accountant package</strong><p className="muted">Ledger and bank reports, receipts, audit history and a file integrity manifest for the selected dates.</p></div>
+      <button className="button secondary compact" disabled={!report || !start || !end || start > end || packaging}
+        onClick={() => void exportPackage()}>{packaging ? 'Preparing ZIP…' : 'Download ZIP'}</button>
+    </div>
     {error && <p role="alert" className="error">{error}</p>}
     {report && <><div className="report-metrics">{report.totals.map(t => <div className="inventory-total" key={t.kind}>
       <span>{t.kind} · CAD gross</span><strong>{t.total}</strong><small>GST {t.gst} · QST {t.qst}</small>

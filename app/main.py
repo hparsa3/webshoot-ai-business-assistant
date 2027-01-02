@@ -37,6 +37,7 @@ from .inventory_api import router as inventory_router, ensure_ledger_columns
 from .export_api import router as export_router
 from .quebec_ledger import router as ledger_router
 from .bank_reconciliation import router as bank_router
+from .accountant_package import router as accountant_package_router
 
 
 logger = logging.getLogger(__name__)
@@ -170,6 +171,7 @@ app.include_router(inventory_router, dependencies=[Depends(require_admin_key)])
 app.include_router(export_router, dependencies=[Depends(require_admin_key)])
 app.include_router(ledger_router, dependencies=[Depends(require_admin_key)])
 app.include_router(bank_router, dependencies=[Depends(require_admin_key)])
+app.include_router(accountant_package_router, dependencies=[Depends(require_admin_key)])
 
 
 @app.get("/booking-config", tags=["booking"])

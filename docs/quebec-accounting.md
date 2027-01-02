@@ -4,6 +4,8 @@ The Team workspace includes Accounting / Québec. Enter purchase and sales invoi
 
 ## Reporting
 
+In Accounting / Québec, select both dates and download the accountant ZIP package. It includes ledger and bank reports in PDF and CSV, supporting documents, audit histories and a SHA-256 manifest. Voided entries are excluded from ledger totals and retained in the package's audit and documents. The package uses the current recorded history for the selected dates. Attachments are limited to 100 MB per package; select a shorter period if needed. Keep the archive secure because it contains financial and personal information.
+
 - Select the applicable fiscal or tax reporting dates. The accounting report uses invoice date, falling back to transaction date when no invoice date is recorded.
 - CSV and PDF include the selected records. Totals are separated by purchase and sale and expressed in CAD using the entered CAD-per-unit exchange rate. Unknown conversion rates and tax amounts are excluded from their respective totals and flagged for review. Legacy combined tax is not automatically split.
 - Enter GST/HST and QST/TVQ from the actual documents and identify the federal tax type and tax treatment. Enter zero only when known to be zero. The standard Québec GST and QST rates are 5% and 9.975% respectively, but exceptions apply. The system does not determine taxability or calculate recoverable input tax credits/refunds.
