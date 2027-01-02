@@ -11,7 +11,7 @@ import { ProjectAssistant } from './ProjectAssistant';
 import { encodeMessageImage } from './api';
 import { ImageAttachment } from './ImageAttachment';
 import { ClearConversation } from './MessageControls';
-import { ChatThread } from './ChatThread';
+import { ChatThread, HighlightText } from './ChatThread';
 import type { MessageMutation } from './MessageControls';
 import { TeamDashboard } from './TeamDashboard';
 import { TeamCalendar } from './TeamCalendar';
@@ -40,8 +40,8 @@ function TeamStatus({ status }: { status: StaffProject['status'] }) {
   return <span className={'badge team-status-badge ' + tone}><span className="dot" />{status}</span>;
 }
 
-function TeamConversation({ messages, keyValue, mutate }: { messages: Message[]; keyValue: string; mutate?: MessageMutation }) {
-  return <ChatThread messages={messages} ownAuthor="Webshoot Inc." mutate={mutate}
+function TeamConversation({ messages, keyValue, mutate, search, focusedId }: { messages: Message[]; keyValue: string; mutate?: MessageMutation; search?: string; focusedId?: string }) {
+  return <ChatThread messages={messages} ownAuthor="Webshoot Inc." mutate={mutate} search={search} focusedId={focusedId}
     attachment={m => <TeamMessageImage id={m.id} keyValue={keyValue} />} />;
 }
 
@@ -125,18 +125,25 @@ function ClientTableRow({ client, projects, busy, onProject, onEditProject, onSt
 function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { workspace: TeamWorkspace; keyValue: string; run: Action; refresh: () => Promise<void>; initialProject: string }) {
   const [selected, setSelected] = useState('');
   const [search, setSearch] = useState('');
+  const [messageSearch, setMessageSearch] = useState('');
+  const [matchIndex, setMatchIndex] = useState(0);
   const openedInitial = useRef('');
   const attemptedRead = useRef('');
   const [readError, setReadError] = useState('');
   const read = new Set(workspace.teamReadMessageIds);
   const project = workspace.projects.find(p => p.id === selected);
+  const query = search.trim().toLowerCase();
   const threads = workspace.projects.filter(p => workspace.messages.some(m => m.projectId === p.id))
     .sort((a, b) => {
       const last = (id: string) => workspace.messages.filter(m => m.projectId === id).slice(-1)[0]?.time ?? '';
       return last(b.id).localeCompare(last(a.id));
     }).filter(p => [p.name, workspace.users.find(u => u.id === p.userId)?.name ?? '',
-      workspace.users.find(u => u.id === p.userId)?.email ?? ''].join(' ').toLowerCase().includes(search.toLowerCase().trim()));
+      workspace.users.find(u => u.id === p.userId)?.email ?? ''].join(' ').toLowerCase().includes(query)
+      || workspace.messages.some(m => m.projectId === p.id && m.text.toLowerCase().includes(query)));
   const messages = workspace.messages.filter(m => m.projectId === selected);
+  const localQuery = messageSearch.trim().toLowerCase();
+  const matches = localQuery ? messages.filter(m => m.text.toLowerCase().includes(localQuery)) : [];
+  const activeMatch = matches.length ? matches[matchIndex % matches.length] : undefined;
   const mutate: MessageMutation = async (path, method, data) => {
     await teamRequest(keyValue, path, method, data); await refresh();
   };
@@ -160,6 +167,8 @@ function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { work
   async function open(id: string) {
     if (selected === id) { setSelected(''); return; }
     setSelected(id);
+    setMessageSearch(query && workspace.messages.some(m => m.projectId === id && m.text.toLowerCase().includes(query)) ? search.trim() : '');
+    setMatchIndex(0); setReadError('');
     try { await refresh(); } catch { /* The workspace will retry on the next poll. */ }
   }
   useEffect(() => {
@@ -168,21 +177,31 @@ function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { work
     }
   }, [initialProject]);
   return <section className="panel team-inbox"><h2>Messages</h2>
-    <label className="field">Search conversations<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Client or project" /></label>
+    <label className="field">Search conversations<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Client, project, email or message text" /></label>
     {!threads.length && <p className="muted">No matching conversations.</p>}
     <div className="inbox-threads">{threads.map(p => {
       const unread = workspace.messages.filter(m => m.projectId === p.id && m.author === 'You' && !read.has(m.id)).length;
       const clientName = workspace.users.find(u => u.id === p.userId)?.name ?? 'Client';
+      const matchedMessage = query ? workspace.messages.find(m => m.projectId === p.id && m.text.toLowerCase().includes(query)) : undefined;
+      const matchStart = matchedMessage ? Math.max(0, matchedMessage.text.toLowerCase().indexOf(query) - 35) : 0;
       return <div key={p.id} className={'inbox-thread-row ' + (selected === p.id ? 'chosen' : '')}>
         <button aria-expanded={selected === p.id} className="inbox-thread" onClick={() => void open(p.id)}>
-        <span><strong>{clientName}</strong><small>{p.name}</small></span>
+        <span><strong>{clientName}</strong><small>{p.name}</small>{matchedMessage && <small className="search-excerpt">
+          {matchStart > 0 && '…'}<HighlightText text={matchedMessage.text.slice(matchStart, matchStart + 120)} query={search} />{matchedMessage.text.length > matchStart + 120 && '…'}
+        </small>}</span>
         {!!unread && <span className="unread-count">{unread} new</span>}
       </button></div>;
     })}</div>
     {project && <div className="inbox-detail"><h3>{project.name}</h3>
       {readError && <p className="error" role="alert">{readError}</p>}
       {unreadKey && <button className="button secondary compact" onClick={() => void markConversationRead()}>Mark new messages as read</button>}
-      <TeamConversation messages={messages} keyValue={keyValue} mutate={mutate} />
+      <div className="chat-search-tools"><label className="field">Search this conversation<input type="search" value={messageSearch}
+        onChange={e => { setMessageSearch(e.target.value); setMatchIndex(0); }} placeholder="Message text" /></label>
+        {localQuery && <div className="chat-search-navigation" role="status"><span>{matches.length ? `${matchIndex % matches.length + 1} of ${matches.length}` : 'No matches'}</span>
+          <button className="button secondary compact" disabled={!matches.length} aria-label="Previous match" onClick={() => setMatchIndex(i => (i - 1 + matches.length) % matches.length)}>←</button>
+          <button className="button secondary compact" disabled={!matches.length} aria-label="Next match" onClick={() => setMatchIndex(i => (i + 1) % matches.length)}>→</button></div>}
+      </div>
+      <TeamConversation messages={messages} keyValue={keyValue} mutate={mutate} search={messageSearch} focusedId={activeMatch?.id} />
       <ClearConversation projectId={project.id} mutate={mutate} />
       <TeamMessageComposer key={project.id} onSend={(text, image) => run(
         () => teamRequest(keyValue, '/projects/' + project.id + '/messages', 'POST', { text, image }), 'Message sent.')} />

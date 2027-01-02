@@ -165,6 +165,12 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .chat-bubble .message-menu summary:hover { background: #d9d5c9; }
 .chat-bubble .message-menu-items { text-align: left; }
 .chat-bubble .message-image, .chat-bubble img { max-width: min(100%, 320px); max-height: 260px; border-radius: 8px; }
+.chat-bubble mark, .search-excerpt mark { background: #f3d482; color: #33270f; border-radius: 2px; }
+.chat-bubble.chat-match { outline: 2px solid #b9852b; outline-offset: 1px; }
+.chat-search-tools { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.chat-search-tools .field { flex: 1 1 220px; margin-bottom: 0; }
+.chat-search-navigation { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.search-excerpt { overflow-wrap: anywhere; font-weight: 400; }
 .team-inbox .inbox-detail .chat-thread { margin-top: 14px; }
 .inbox-thread-row { padding: 0; }
 .inbox-thread.chosen, .inbox-thread-row:has(.inbox-thread[aria-expanded="true"]) { background: #f0ece2; }
