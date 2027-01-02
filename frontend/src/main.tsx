@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Icon } from './icons';
 import { ImageAttachment } from './ImageAttachment';
@@ -198,9 +198,9 @@ function FilePreview({ file, close }: { file: PortalFile; close: () => void }) {
     <div className="actions"><a className="button primary" href={'/portal-api/files/' + encodeURIComponent(file.id) + '/download'}><Icon name="download" size={16} /> Download file</a></div>
   </dialog>;
 }
-function Messages({ projects, messages, id, send, mutate, sync, embedded = false }: {
+function Messages({ projects, messages, id, send, mutate, sync, readIds, onRead, embedded = false }: {
   projects: Project[]; messages: Message[]; id?: string; send: (id: string, text: string, image?: string) => Promise<boolean>;
-  mutate: MessageMutation; sync: () => Promise<void>; embedded?: boolean;
+  mutate: MessageMutation; sync: () => Promise<void>; readIds: string[]; onRead: (ids: string[]) => Promise<void>; embedded?: boolean;
 }) {
   const [draft, setDraft] = useState('');
   const [image, setImage] = useState<File | null>(null);
@@ -211,17 +211,27 @@ function Messages({ projects, messages, id, send, mutate, sync, embedded = false
   const [selected, setSelected] = useState('');
   const project = projects.find(p => p.id === id);
   useEffect(() => { setDraft(''); setImage(null); setSearch(''); setError(''); setExpanded(true); }, [id]);
+  const unreadIds = new Set(readIds);
+  const visibleUnread = expanded && project ? messages.filter(m => m.projectId === project.id && m.author === 'Webshoot Inc.' && !unreadIds.has(m.id)).map(m => m.id).join(',') : '';
+  useEffect(() => {
+    if (!visibleUnread) return;
+    const markVisible = () => { if (document.visibilityState === 'visible') void onRead(visibleUnread.split(',')); };
+    markVisible();
+    document.addEventListener('visibilitychange', markVisible);
+    return () => document.removeEventListener('visibilitychange', markVisible);
+  }, [visibleUnread, onRead]);
   const query = search.trim().toLowerCase();
   const searchField = <label className={'field' + (project ? ' conversation-search' : '')}>Search messages<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Project name or message text" /></label>;
   if (!project) return <><Heading eyebrow="Workspace" title="Messages" subtitle="Conversations with your project team." />{searchField}<div className="file-list">{projects.filter(p =>
     p.name.toLowerCase().includes(query) || messages.some(m => m.projectId === p.id && m.text.toLowerCase().includes(query))
   ).map(p => {
     const last = messages.filter(m => m.projectId === p.id).slice(-1)[0];
+    const unread = messages.filter(m => m.projectId === p.id && m.author === 'Webshoot Inc.' && !unreadIds.has(m.id)).length;
     return <div key={p.id}><button className="file-row conversation-row" aria-expanded={selected === p.id} onClick={() => {
       if (selected === p.id) setSelected('');
       else { setSelected(p.id); void sync().catch(err => setError(err.message)); }
-    }}><span className="square-icon"><Icon name="message" /></span><span className="file-info"><strong>{p.name}</strong><small>{last?.text ?? 'Start a conversation'}</small></span><span>{selected === p.id ? '−' : '+'}</span></button>
-      {selected === p.id && <Messages projects={projects} messages={messages} id={p.id} send={send} mutate={mutate} sync={sync} embedded />}
+    }}><span className="square-icon"><Icon name="message" /></span><span className="file-info"><strong>{p.name}</strong><small>{last?.text || (last?.hasImage ? 'Photo attachment' : 'Start a conversation')}</small></span>{unread > 0 && <span className="unread-count">{unread} new</span>}<span>{selected === p.id ? '−' : '+'}</span></button>
+      {selected === p.id && <Messages projects={projects} messages={messages} id={p.id} send={send} mutate={mutate} sync={sync} readIds={readIds} onRead={onRead} embedded />}
     </div>;
   })}</div></>;
   return <>{!embedded && <><a className="back-link" href="#/messages"><Icon name="back" size={16} /> All conversations</a><Heading eyebrow="Messages" title={project.name} subtitle="Project conversation" />{searchField}</>}
@@ -318,9 +328,22 @@ function App() {
   const [notice, setNotice] = useState('');
   const [live, setLive] = useState<'connecting' | 'live' | 'reconnecting'>('connecting');
   const authGeneration = useRef(0);
+  const pendingReads = useRef(new Set<string>());
   const signingOut = useRef(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const userId = workspace?.user.id;
+  const markVisibleRead = useCallback(async (ids: string[]) => {
+    const fresh = [...new Set(ids)].filter(id => !pendingReads.current.has(id));
+    if (!fresh.length) return;
+    fresh.forEach(id => pendingReads.current.add(id));
+    try {
+      for (let i = 0; i < fresh.length; i += 200) {
+        const result = await portalRequest<{ readMessageIds: string[] }>('/notifications/read', 'POST', { message_ids: fresh.slice(i, i + 200) });
+        setWorkspace(old => old ? { ...old, readMessageIds: [...new Set([...(old.readMessageIds ?? []), ...result.readMessageIds])] } : old);
+      }
+    } catch { setNotice('Could not mark messages as read. Open the conversation again to retry.'); }
+    finally { fresh.forEach(id => pendingReads.current.delete(id)); }
+  }, []);
   async function refresh() {
     if (signingOut.current) return;
     const generation = authGeneration.current;
@@ -445,7 +468,7 @@ function App() {
   else if (page === 'project' && project) content = <ProjectDetail project={project} files={files} onPreview={setPreview} upload={upload} />;
   else if (page === 'reviews' || page === 'review' || page === 'payment') content = <TeaserReviews key={page + (id || '')} id={page === 'reviews' ? undefined : id} payment={page === 'payment'} />;
   else if (page === 'files') content = <Files files={files} onPreview={setPreview} />;
-  else if (page === 'messages') content = <Messages projects={projects} messages={messages} id={id} send={send} mutate={mutateMessages} sync={syncMessages} />;
+  else if (page === 'messages') content = <Messages projects={projects} messages={messages} id={id} send={send} mutate={mutateMessages} sync={syncMessages} readIds={workspace.readMessageIds ?? []} onRead={markVisibleRead} />;
   else if (page === 'request') content = <RequestForm user={user} />;
   else if (page === 'account') content = <><Heading eyebrow="Workspace" title="Account" subtitle="Your client account details." /><section className="panel request-form"><h2>{user.name}</h2><p>{user.email}</p><div className="actions"><LinkButton to="request" icon="plus">Start a Project</LinkButton><button className="button secondary" disabled={logoutBusy} onClick={() => void logout()}>{logoutBusy ? 'Signing out…' : 'Sign out'}</button></div></section></>;
   else if (page === 'notifications') content = <><Heading eyebrow="Workspace" title="Notifications" subtitle="Recent messages from your project team." action={<button className="button secondary" onClick={() => void markRead()} disabled={!unreadCount || markingRead}>Mark all as read</button>} /><section className="panel">{notifications.map(m => <a className="activity" key={m.id} href={'#/messages/' + m.projectId} onClick={() => { if (!readIds.has(m.id)) void markRead(m.id); }}><span className={'activity-dot ' + (readIds.has(m.id) ? 'read' : '')} /><span><strong>{projects.find(p => p.id === m.projectId)?.name}</strong><small>{m.text}</small><time dateTime={m.time}>{formatTimestamp(m.time)}</time></span></a>)}{!notifications.length && <p>No notifications yet.</p>}</section></>;
@@ -453,7 +476,7 @@ function App() {
   return <div className="app-shell">
     <aside className={'sidebar ' + (menu ? 'open' : '')}>
       <a className="sidebar-brand" href="#/overview" onClick={() => setMenu(false)}><BrandMark /><span><strong>Webshoot Inc.</strong><small>Client portal</small></span></a>
-      <nav aria-label="Main navigation">{navigation.map(n => <a key={n.page} href={'#/' + n.page} className={(page === n.page || (page === 'project' && n.page === 'projects') || ((page === 'review' || page === 'payment') && n.page === 'reviews')) ? 'active' : ''} onClick={() => setMenu(false)}><Icon name={n.icon} />{n.label}</a>)}</nav>
+      <nav aria-label="Main navigation">{navigation.map(n => <a key={n.page} href={'#/' + n.page} className={(page === n.page || (page === 'project' && n.page === 'projects') || ((page === 'review' || page === 'payment') && n.page === 'reviews')) ? 'active' : ''} onClick={() => setMenu(false)}><Icon name={n.icon} />{n.label}{n.page === 'messages' && unreadCount > 0 && <span className="unread-count nav-unread" aria-label={unreadCount + ' unread messages'}>{unreadCount}</span>}</a>)}</nav>
       <div className="sidebar-foot"><span className="avatar">{initials}</span><span><strong>{user.name}</strong><small>Client</small></span></div>
     </aside>
     {menu && <button className="scrim" aria-label="Close navigation" onClick={() => setMenu(false)} />}

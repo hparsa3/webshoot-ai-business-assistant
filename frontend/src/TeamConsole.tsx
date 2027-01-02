@@ -126,6 +126,8 @@ function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { work
   const [selected, setSelected] = useState('');
   const [search, setSearch] = useState('');
   const openedInitial = useRef('');
+  const attemptedRead = useRef('');
+  const [readError, setReadError] = useState('');
   const read = new Set(workspace.teamReadMessageIds);
   const project = workspace.projects.find(p => p.id === selected);
   const threads = workspace.projects.filter(p => workspace.messages.some(m => m.projectId === p.id))
@@ -138,12 +140,27 @@ function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { work
   const mutate: MessageMutation = async (path, method, data) => {
     await teamRequest(keyValue, path, method, data); await refresh();
   };
+  const unreadKey = messages.filter(m => m.author === 'You' && !read.has(m.id)).map(m => m.id).join(',');
+  async function markConversationRead() {
+    if (!unreadKey) return;
+    attemptedRead.current = unreadKey; setReadError('');
+    try {
+      await Promise.all(unreadKey.split(',').map(id => teamRequest(keyValue, '/messages/' + id + '/read', 'POST')));
+      await refresh();
+    } catch { setReadError('Could not mark messages as read. Please retry.'); }
+  }
+  useEffect(() => {
+    const markVisible = () => {
+      if (document.visibilityState === 'visible' && unreadKey && attemptedRead.current !== unreadKey) void markConversationRead();
+    };
+    markVisible();
+    document.addEventListener('visibilitychange', markVisible);
+    return () => document.removeEventListener('visibilitychange', markVisible);
+  }, [unreadKey, keyValue, refresh]);
   async function open(id: string) {
     if (selected === id) { setSelected(''); return; }
     setSelected(id);
     try { await refresh(); } catch { /* The workspace will retry on the next poll. */ }
-    const unread = workspace.messages.filter(m => m.projectId === id && m.author === 'You' && !read.has(m.id));
-    if (unread.length) await run(() => Promise.all(unread.map(m => teamRequest(keyValue, '/messages/' + m.id + '/read', 'POST'))), 'Conversation marked as read.');
   }
   useEffect(() => {
     if (initialProject && openedInitial.current !== initialProject) {
@@ -163,7 +180,8 @@ function TeamInbox({ workspace, keyValue, run, refresh, initialProject }: { work
       </button></div>;
     })}</div>
     {project && <div className="inbox-detail"><h3>{project.name}</h3>
-      {messages.some(m => m.author === 'You' && !read.has(m.id)) && <button className="button secondary compact" onClick={() => void open(project.id)}>Mark new messages as read</button>}
+      {readError && <p className="error" role="alert">{readError}</p>}
+      {unreadKey && <button className="button secondary compact" onClick={() => void markConversationRead()}>Mark new messages as read</button>}
       <TeamConversation messages={messages} keyValue={keyValue} mutate={mutate} />
       <ClearConversation projectId={project.id} mutate={mutate} />
       <TeamMessageComposer key={project.id} onSend={(text, image) => run(

@@ -84,6 +84,21 @@ class MessageControlsTests(unittest.TestCase):
             with self.sessions() as db:
                 self.assertEqual(db.query(MessageEmailJob).count(), 0)
 
+    def test_batch_read_is_scoped_and_empty_does_not_mark_all(self):
+        self.client.post("/portal-api/login", headers=self.headers, json={"email": "a@example.com", "password": "test-password-123"})
+        with patch.dict("os.environ", {"ADMIN_API_KEY": self.admin["X-Admin-Key"]}):
+            self.client.post("/portal-admin/projects/pa/messages", headers=self.admin, json={"text": "First"})
+            self.client.post("/portal-admin/projects/pa/messages", headers=self.admin, json={"text": "Second"})
+            self.client.post("/portal-admin/projects/pb/messages", headers=self.admin, json={"text": "Private"})
+            ids = {m["text"]: m["id"] for m in self.client.get("/portal-admin/workspace", headers=self.admin).json()["messages"]}
+            first, second, other = ids["First"], ids["Second"], ids["Private"]
+            route = "/portal-api/notifications/read"
+            self.assertEqual(self.client.post(route, headers=self.headers, json={"message_ids": []}).json()["readMessageIds"], [])
+            self.assertEqual(self.client.post(route, headers=self.headers, json={"message_ids": [first, other]}).status_code, 404)
+            result = self.client.post(route, headers=self.headers, json={"message_ids": [first]}).json()
+            self.assertEqual(set(result["readMessageIds"]), {first})
+            self.assertNotIn(second, result["readMessageIds"])
+
     def test_delete_message_permissions(self):
         self.client.post("/portal-api/login", headers=self.headers, json={"email": "a@example.com", "password": "test-password-123"})
         own = self.client.post("/portal-api/projects/pa/messages", headers=self.headers, json={"text": "Mine"}).json()["id"]

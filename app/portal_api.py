@@ -357,6 +357,7 @@ def workspace(user: PortalUser = Depends(current_user), db: Session = Depends(ge
 
 class MessageReadInput(BaseModel):
     message_id: str | None = Field(default=None, max_length=36)
+    message_ids: list[str] | None = Field(default=None, max_length=200)
 
 
 class ClientProjectEdit(BaseModel):
@@ -395,14 +396,20 @@ def client_delete_project(project_id: str, user: PortalUser = Depends(current_us
 @router.post("/notifications/read", dependencies=[Depends(mutation_guard)])
 def mark_notifications_read(data: MessageReadInput, user: PortalUser = Depends(current_user),
                             db: Session = Depends(get_db)):
+    if data.message_id is not None and data.message_ids is not None:
+        raise HTTPException(422, "Provide message_id or message_ids.")
     # Serialize read receipts for this account across concurrent requests.
     db.scalar(select(PortalUser).where(PortalUser.id == user.id).with_for_update())
     query = select(PortalMessage.id).join(PortalProject, PortalMessage.project_id == PortalProject.id).where(
         PortalProject.user_id == user.id, PortalMessage.author == "Webshoot Inc.")
     if data.message_id:
         query = query.where(PortalMessage.id == data.message_id)
+    if data.message_ids is not None:
+        query = query.where(PortalMessage.id.in_(data.message_ids))
     ids = db.scalars(query).all()
     if data.message_id and not ids:
+        raise HTTPException(404, "Notification not found.")
+    if data.message_ids is not None and set(ids) != set(data.message_ids):
         raise HTTPException(404, "Notification not found.")
     existing = set(db.scalars(select(MessageRead.message_id).where(MessageRead.user_id == user.id)).all())
     db.add_all(MessageRead(user_id=user.id, message_id=mid) for mid in ids if mid not in existing)
