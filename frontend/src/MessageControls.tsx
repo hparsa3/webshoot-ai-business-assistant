@@ -33,15 +33,17 @@ export function MessageControls({ message, canEdit, canDelete = canEdit, mutate 
   return <div className="message-controls">
     <div className="message-control-bar">
       <span>{message.pinned && <small className="message-pinned">Pinned</small>} {message.editedAt && <small>Edited</small>}</span>
+      <div className="message-action-buttons">
+      {!editing && canDelete && <button type="button" className="message-delete" disabled={busy} onClick={() => void remove()}>Delete</button>}
       {!editing && <details ref={menu} className="message-menu" onKeyDown={e => { if (e.key === 'Escape') closeMenu(); }}
         onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) closeMenu(); }}>
         <summary aria-label="Message actions" title="Message actions">⋯</summary>
         <div className="message-menu-items">
           {canEdit && <button type="button" disabled={busy} onClick={() => { closeMenu(); setDraft(message.text); setEditing(true); }}>Edit</button>}
           <button type="button" disabled={busy} onClick={() => { closeMenu(); void action('/messages/' + message.id + '/pin', { pinned: !message.pinned }); }}>{message.pinned ? 'Unpin' : 'Pin'}</button>
-          {canDelete && <button type="button" className="danger-text" disabled={busy} onClick={() => void remove()}>Delete</button>}
         </div>
       </details>}
+      </div>
     </div>
     {editing ? <form onSubmit={e => { e.preventDefault(); void action('/messages/' + message.id, { text: draft }); }}>
       <label className="field">Edit message<textarea maxLength={2000} value={draft} onChange={e => setDraft(e.target.value)} /></label>

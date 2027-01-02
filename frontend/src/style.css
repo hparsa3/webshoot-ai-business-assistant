@@ -132,6 +132,9 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
 .conversation-toggle { display: flex; justify-content: space-between; align-items: center; font-weight: 700; padding: 0 0 12px; }
 .message-controls { margin-top: 10px; display: grid; gap: 6px; }
 .message-control-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.message-action-buttons { display: flex; align-items: flex-start; gap: 6px; margin-left: auto; }
+.message-delete { min-height: 28px; padding: 4px 9px; border: 1px solid #d9a5a0; border-radius: 7px; background: var(--white); color: #a32c29; font-size: 12px; font-weight: 600; }
+.message-delete:hover { background: #faeae7; }
 .message-menu { margin-left: auto; text-align: right; }
 .message-menu summary { list-style: none; cursor: pointer; display: inline-grid; place-items: center; width: 34px; height: 28px; border: 1px solid var(--line); border-radius: 7px; background: var(--white); color: var(--ink); font-size: 20px; line-height: 1; }
 .message-menu summary::-webkit-details-marker { display: none; }
