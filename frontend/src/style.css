@@ -510,3 +510,31 @@ legend { font-weight: 700; font-size: 18px; margin-bottom: 14px; padding: 0; }
   border-radius: 9px; background: #f7f4ec;
 }
 .accountant-package .muted { margin-top: 5px; }
+
+/* Shared spacing for headings, actions and the sections they introduce. */
+:root {
+  --space-inline: 8px;
+  --space-control: 14px;
+  --space-section: 24px;
+}
+.content :is(h1, h2, h3, h4) + :is(.button, .filters, .actions, .field, p) {
+  margin-block-start: var(--space-control);
+}
+.content :is(.button, .actions, .filters) + :is(h2, h3, h4) {
+  margin-block-start: var(--space-section);
+}
+.content .muted + .button { margin-block-start: var(--space-control); }
+.opportunity-actions {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-control);
+  margin-block-start: var(--space-section);
+}
+.opportunity-actions > :is(.muted, .button, .error) { margin: 0; }
+.opportunity-section {
+  margin-block-start: var(--space-section);
+  padding-block-start: var(--space-section);
+  border-block-start: 1px solid var(--line);
+}
+.opportunity-section > .muted { margin-block-start: var(--space-inline); }
+.opportunity-section .ledger-entry { margin-block-start: var(--space-control); }

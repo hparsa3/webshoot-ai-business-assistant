@@ -95,15 +95,19 @@ export function TeamOpportunities({ keyValue }: { keyValue: string }) {
       <label className="field">Source URL (optional)<input type="url" value={url} onChange={e => setUrl(e.target.value)} /></label>
       <label className="field">Company brief<textarea value={brief} maxLength={12000} onChange={e => setBrief(e.target.value)} /></label>
     </>}
+    <div className="opportunity-actions">
     <p className="muted">Search and analysis use OpenAI API credits. Brief text is sent only when you run the agent. No outreach is sent automatically.</p>
     <button className="button primary" disabled={busy || !config?.aiConfigured || !focus.trim() ||
       (mode === 'search' ? query.trim().length < 3 : !title.trim() || !brief.trim())} onClick={discover}>
       {busy ? 'Working…' : mode === 'search' ? 'Find and assess opportunities' : 'Assess brief'}</button>
     {error && <p className="error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {!!results.length && <><h3>Discovery results</h3>{results.map((r, i) =>
-      <OpportunityCard key={r.source.url || i} result={r} busy={busy} onSave={draft => save(r, draft)} />)}</>}
+    </div>
+    {!!results.length && <section className="opportunity-section"><h3>Discovery results</h3>{results.map((r, i) =>
+      <OpportunityCard key={r.source.url || i} result={r} busy={busy} onSave={draft => save(r, draft)} />)}</section>}
+    <section className="opportunity-section">
     <h3>Saved opportunities ({saved.length})</h3>
     {!saved.length && <p className="muted">No saved opportunities yet.</p>}
     {saved.map(r => <OpportunityCard key={r.id} result={r} saved={r} busy={busy} onUpdate={(s, n, d) => update(r.id, s, n, d)} />)}
+    </section>
   </section>;
 }
